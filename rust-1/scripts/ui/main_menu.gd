@@ -2,6 +2,7 @@ extends Control
 ## Main menu: continue the saved game or start a new one.
 
 const WORLD_SCENE := "res://scenes/world/world.tscn"
+const ControlsMenu := preload("res://scripts/ui/controls_menu.gd")
 const World := preload("res://scripts/world/world.gd")
 
 ## Tests point this at their own file.
@@ -22,6 +23,9 @@ func _ready() -> void:
 	continue_button.visible = _has_save
 	continue_button.pressed.connect(_on_continue_pressed)
 	start_button.pressed.connect(_on_start_pressed)
+	%ControlsButton.pressed.connect(func() -> void: ControlsMenu.open_in(self))
+	Controls.changed.connect(_write_hints)
+	_write_hints()
 	if _has_save:
 		continue_button.text = "متابعة — اليوم %d" % int(save["world"]["day"])
 		start_button.text = "لعبة جديدة"
@@ -35,6 +39,15 @@ func _ready() -> void:
 		SaveSystem.STATUS_FUTURE:
 			status.text = "الحفظ من نسخة أحدث. حدّث اللعبة أولًا."
 			_has_save = true
+
+
+## The most important keys, as the player has set them.
+func _write_hints() -> void:
+	var k := func(action: String) -> String: return Controls.key_name(action)
+	%Hints.visible = not Controls.touch
+	%Hints.text = "%s ركض   %s قفز   %s ضرب   %s تفاعل\n%s تصنيع   %s حقيبة   %s بناء   %s كاميرا" % [
+			k.call("sprint"), k.call("jump"), k.call("attack"), k.call("interact"),
+			k.call("craft_menu"), k.call("inventory"), k.call("build_open"), k.call("toggle_camera")]
 
 
 func _on_continue_pressed() -> void:

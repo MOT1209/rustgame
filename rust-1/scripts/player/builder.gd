@@ -64,7 +64,7 @@ func toggle() -> void:
 	if active:
 		stop()
 	elif not Inventory.has("building_plan"):
-		GameEvents.show_message("اصنع مخطط بناء أولًا من التصنيع (C) — 20 خشب")
+		GameEvents.show_message("اضغط %s واصنع مخطط بناء أولًا — 20 خشب" % Controls.hint("craft_menu"))
 	else:
 		_from_bag = false
 		start(selected if selected in BAR else "foundation")
@@ -128,7 +128,7 @@ func _update_plan() -> void:
 			reason = "تحتاج %s" % Texts.cost(cost_of(selected))
 	var ok := not plan.is_empty() and reason.is_empty()
 	_ghost_material.albedo_color = Color(0.30, 0.95, 0.45, 0.45) if ok else Color(0.95, 0.30, 0.25, 0.45)
-	GameEvents.notify_build_hint("المكان مناسب — انقر للبناء" if ok else reason, ok)
+	GameEvents.notify_build_hint(("المكان مناسب، اضغط «ضع»" if Controls.touch else "المكان مناسب — انقر للبناء") if ok else reason, ok)
 
 
 func _plan_free(hit: Dictionary) -> void:
@@ -248,7 +248,7 @@ func upgrade() -> bool:
 	if piece == null or not piece.has_method("set_tier"):
 		return false
 	if not Inventory.has("hammer"):
-		GameEvents.show_message("تحتاج مطرقة. اصنعها من التصنيع (C) — 100 خشب")
+		GameEvents.show_message("تحتاج مطرقة. اضغط %s واصنعها — 100 خشب" % Controls.hint("craft_menu"))
 		return false
 	var repairing: bool = piece.health < piece.max_health
 	var goal: String = piece.tier if repairing else BuildRules.next_tier(piece.tier)
@@ -280,7 +280,7 @@ func demolish() -> bool:
 		return false
 	if _demolish_wait <= 0.0:
 		_demolish_wait = DEMOLISH_WINDOW
-		GameEvents.show_message("اضغط X مرة ثانية للهدم")
+		GameEvents.show_message("اضغط %s مرة ثانية للهدم" % Controls.hint("demolish"))
 		return false
 	_demolish_wait = 0.0
 	player.swing("hammer")
