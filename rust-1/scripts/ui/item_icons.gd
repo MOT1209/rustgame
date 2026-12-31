@@ -45,7 +45,7 @@ static func _shoot(model: Node3D, yaw: float, pitch: float, lean: float) -> SubV
 	view.own_world_3d = true
 	view.transparent_bg = true
 	view.msaa_3d = Viewport.MSAA_4X
-	view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	var box := _bounds(model, Transform3D.IDENTITY)
 	var holder := Node3D.new()
 	holder.basis = Basis(Vector3.BACK, lean) * Basis(Vector3.UP, yaw)
@@ -71,4 +71,13 @@ static func _shoot(model: Node3D, yaw: float, pitch: float, lean: float) -> SubV
 	world_env.environment = env
 	view.add_child(world_env)
 	(Engine.get_main_loop() as SceneTree).root.add_child.call_deferred(view)
+	_freeze(view)
 	return view
+
+
+## The first frames after loading come out black (no light yet): draw a few, then stop.
+static func _freeze(view: SubViewport) -> void:
+	for i in 10:
+		await (Engine.get_main_loop() as SceneTree).process_frame
+	if is_instance_valid(view):
+		view.render_target_update_mode = SubViewport.UPDATE_DISABLED
