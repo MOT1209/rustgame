@@ -2,7 +2,7 @@
   "toolCupboardRadius": 25,
   "tiers": [
     { "tier": "Twig", "maxHealth": 10, "colorHex": "#d7ccc8", "upgradeCost": [] },
-    { "tier": "Wood", "maxHealth": 250, "colorHex": "#8d6e63", "upgradeCost": [ { "itemId": "wood", "count": 300 } ] },
+    { "tier": "Wood", "maxHealth": 250, "colorHex": "#8d6e63", "upgradeCost": [ { "itemId": "wood", "count": 200 } ] },
     { "tier": "Stone", "maxHealth": 500, "colorHex": "#b0bec5", "upgradeCost": [ { "itemId": "stone", "count": 300 } ] },
     { "tier": "SheetMetal", "maxHealth": 1000, "colorHex": "#90a4ae", "upgradeCost": [ { "itemId": "frag", "count": 200 } ] },
     { "tier": "Armored", "maxHealth": 2000, "colorHex": "#eceff1", "upgradeCost": [ { "itemId": "hqm", "count": 50 } ] }

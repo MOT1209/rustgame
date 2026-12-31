@@ -49,9 +49,9 @@ func add(item: String, amount: int = 1) -> bool:
 	var id := resolve_id(item)
 	if not _inv.can_accept(id, amount):
 		if _inv.count(id) > 0:
-			GameEvents.show_message("You cannot carry more %s." % Items.display_name(id))
+			GameEvents.show_message("لا تستطيع حمل المزيد من: %s" % Texts.item(id))
 		else:
-			GameEvents.show_message("Inventory full! Find a Backpack.")
+			GameEvents.show_message("الحقيبة ممتلئة!")
 		return false
 	var added := _inv.add(id, amount)
 	if added <= 0:
@@ -102,15 +102,31 @@ func craft(recipe_id: String, qty: int = 1) -> Dictionary:
 		changed.emit()
 		GameEvents.notify_inventory_changed()
 	else:
-		GameEvents.show_message("Cannot craft: %s" % result.get("error", "?"))
+		GameEvents.show_message("لا يمكن الصنع: المواد ناقصة أو الحقيبة ممتلئة")
 	return result
 
 
 func grant_backpack() -> void:
 	capacity = BACKPACK_CAPACITY
 	_inv.max_slots = capacity
-	GameEvents.show_message("Backpack equipped: capacity %d." % capacity)
+	GameEvents.show_message("حقيبة ظهر! صار عندك %d خانة" % capacity)
 	GameEvents.notify_inventory_changed()
+
+
+## Moves as much of one stack as fits. Returns the amount moved.
+func move_to(other: StorageInventory, item: String) -> int:
+	return _moved(_inv.transfer_to(other, item, _inv.count(item)))
+
+
+func move_from(other: StorageInventory, item: String) -> int:
+	return _moved(other.transfer_to(_inv, item, other.count(item)))
+
+
+func _moved(amount: int) -> int:
+	if amount > 0:
+		changed.emit()
+		GameEvents.notify_inventory_changed()
+	return amount
 
 
 ## Fills the bag from a saved game.

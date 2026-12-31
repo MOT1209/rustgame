@@ -9,9 +9,6 @@ const JUMP_VELOCITY := 6.0
 const MOUSE_SENSITIVITY := 0.0025
 const PITCH_LIMIT := 1.48353  # 85 degrees in radians
 
-const BUILDING_SIZE := 3.0
-const BUILD_RANGE := 12.0
-const BUILD_TARGET_CAMERA_LAYER := 1  # world/terrain layer
 const INTERACT_MASK := 5  # world (1) + building (4)
 const INTERACT_RANGE := 3.6  # from the eyes
 const HIT_COOLDOWN := 0.45
@@ -21,12 +18,8 @@ const SWIM_DEPTH := 1.15  # the feet hang this far below the sea level (y = 0)
 const MAP_RADIUS := 168.0
 const WORLD_FLOOR := -50.0  # below this the player has left the map
 
-# Blueprints: name -> {scene or "", cost, ghost size, y offset}
-const BLUEPRINTS := [
-	{"name": "Wall", "cost": {"wood": 10}, "ghost": Vector3(3, 3, 3), "y_off": 1.5},
-	{"name": "Tent", "cost": {"wood": 50}, "ghost": Vector3(3.2, 2.6, 3.6), "y_off": 0.1},
-	{"name": "Bonfire", "cost": {"wood": 30, "stone": 10}, "ghost": Vector3(1.8, 0.8, 1.8), "y_off": 0.05},
-]
+const STEP_HEIGHT := 0.62  # walks up onto foundations without jumping
+const Builder := preload("res://scripts/player/builder.gd")
 
 const MAX_HEALTH := 100.0
 const MAX_HUNGER := 100.0
@@ -46,8 +39,9 @@ const Config := preload("res://scripts/core/config.gd")
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
-var build_mode := false
-var blueprint_index := 0
+var builder: Builder
+## True while a menu is open: the player stands still.
+var input_locked := false
 
 var health := MAX_HEALTH
 var hunger := MAX_HUNGER
@@ -57,16 +51,10 @@ var temperature := 100.0
 var radiation := 0.0
 var bleeding := 0.0
 
-var _ghost: MeshInstance3D
-var _ghost_target := Vector3.ZERO
-var _ghost_valid := false
-var _ghost_affordable := false
-var _target_material := StandardMaterial3D.new()
-var _grid := BUILDING_SIZE
-
 var first_person := true
 var _hands: Node3D
-var _build_turn := 0.0
+var _held := ""
+var _held_node: Node3D
 var _hit_wait := 0.0
 var _bob := 0.0
 var _landing := 0.0
@@ -85,30 +73,14 @@ func _ready() -> void:
 	add_to_group("player")
 	_spawn_pos = global_position
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	_setup_ghost()
+	floor_max_angle = deg_to_rad(50.0)  # the stairs rise at 45
+	floor_snap_length = 0.4
+	builder = Builder.new()
+	add_child(builder)
 	_setup_torch()
 	_setup_hands()
 	_apply_view()
 	_push_stats(true)
-
-func _setup_ghost() -> void:
-	_ghost = MeshInstance3D.new()
-	_ghost.name = "BuildGhost"
-	_refresh_ghost_mesh()
-	_target_material.albedo_color = Color(0.3, 0.9, 0.4, 0.35)
-	_target_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_target_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_target_material.no_depth_test = true
-	_ghost.material_override = _target_material
-	_ghost.visible = false
-	_ghost.top_level = true
-	add_child(_ghost)
-
-func _refresh_ghost_mesh() -> void:
-	var size: Vector3 = BLUEPRINTS[blueprint_index]["ghost"]
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	_ghost.mesh = mesh
 
 func _setup_torch() -> void:
 	_torch_light = OmniLight3D.new()
@@ -122,12 +94,12 @@ func _setup_torch() -> void:
 
 func set_torch_lit(lit: bool) -> void:
 	if _torch_light:
-		_torch_light.light_energy = 2.4 if lit else 0.0
+		_torch_light.light_energy = 2.4 if lit and Inventory.has("torch") else 0.0
 
 ## The world tells the player when the cold part of the night is on.
 func set_night(night: bool) -> void:
 	if night and not _is_night:
-		GameEvents.show_message("Night falls. Stay near a bonfire to keep warm!")
+		GameEvents.show_message("حلّ الليل. ابقَ قرب نار المخيم لتدفأ!")
 	_is_night = night
 
 ## The arm and the hatchet seen in first person.
@@ -138,12 +110,43 @@ func _setup_hands() -> void:
 	var arm := GameModels.show(GameModels.forearm(), 0.006)
 	arm.rotation = Vector3(0.35, 0.30, 0)
 	_hands.add_child(arm)
-	var tool := GameModels.show(GameModels.hatchet(), 0.006)
-	tool.rotation = Vector3(-0.42, 0.10, 0.12)
-	tool.position = Vector3(-0.01, 0.03, -0.02)
-	_hands.add_child(tool)
-	for part: MeshInstance3D in _hands.get_children():
+	arm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hold("")
+
+## Shows an item in the hand; "" is the stone everybody starts with.
+func hold(item: String) -> void:
+	if _held_node != null and item == _held:
+		return
+	_held = item
+	if _held_node:
+		_held_node.queue_free()
+	_held_node = ItemModels.node(item if not item.is_empty() else "stone")
+	match item:
+		"":
+			_held_node.scale = Vector3.ONE * 0.085
+			_held_node.position = Vector3(-0.01, 0.03, -0.05)
+		"building_plan":
+			_held_node.scale = Vector3.ONE * 0.24
+			_held_node.position = Vector3(-0.05, 0.07, -0.08)
+			_held_node.rotation = Vector3(1.0, 0.25, 0)
+		_:
+			_held_node.rotation = Vector3(-0.42, 0.10, 0.12)
+			_held_node.position = Vector3(-0.01, 0.09, -0.04)
+			_held_node.scale = Vector3.ONE * 0.8
+	_hands.add_child(_held_node)
+	for part: MeshInstance3D in _held_node.find_children("*", "MeshInstance3D", true, false) + ([_held_node] if _held_node is MeshInstance3D else []):
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func swing(item: String) -> void:
+	hold(item)
+	_hand_swing = 1.0
+	visual.chop()
+
+func can_afford(cost: Dictionary) -> bool:
+	for item in cost:
+		if not Inventory.has(item, cost[item]):
+			return false
+	return true
 
 func _apply_view() -> void:
 	visual.visible = not first_person
@@ -161,23 +164,30 @@ func _look(event: InputEventMouseMotion) -> void:
 	camera_pivot.rotation.x = clampf(camera_pivot.rotation.x, -PITCH_LIMIT, PITCH_LIMIT)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if input_locked:
+		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_look(event)
 		return
-	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	var click: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
+	if click and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		return
-	if event.is_action_pressed("toggle_camera"):
+	elif event.is_action_pressed("toggle_camera"):
 		first_person = not first_person
 		_apply_view()
-		return
-	if build_mode:
-		_handle_build_input(event)
-		return
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-		_hit()
 	elif event.is_action_pressed("build_open"):
-		_toggle_build_mode()
+		builder.toggle()
+		hold("building_plan" if builder.active else "")
+	elif builder.active:
+		_build_input(event, click)
+	elif click:
+		_hit()
+	elif event.is_action_pressed("interact"):
+		_interact()
+	elif event.is_action_pressed("upgrade_build"):
+		builder.upgrade()
+	elif event.is_action_pressed("demolish"):
+		builder.demolish()
 	elif event.is_action_pressed("heal"):
 		_use_heal()
 	elif event.is_action_pressed("eat_food"):
@@ -185,22 +195,18 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("drink_water"):
 		_drink_water()
 
-func _handle_build_input(event: InputEvent) -> void:
-	if event.is_action_pressed("build_open") or event.is_action_pressed("cancel_build"):
-		_toggle_build_mode()
-		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed("build_slot_1"):
-		_select_blueprint(0)
-		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed("build_slot_2"):
-		_select_blueprint(1)
-		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed("build_slot_3"):
-		_select_blueprint(2)
-		get_viewport().set_input_as_handled()
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-		_place_blueprint()
-		get_viewport().set_input_as_handled()
+func _build_input(event: InputEvent, click: bool) -> void:
+	if click:
+		builder.place()
+	elif event.is_action_pressed("cancel_build"):
+		builder.stop()
+		hold("")
+	elif event.is_action_pressed("drink_water"):  # R turns the piece here
+		builder.turn()
+	else:
+		for i in Builder.BAR.size():
+			if event.is_action_pressed("build_slot_%d" % (i + 1)):
+				builder.select(Builder.BAR[i])
 
 func _process(delta: float) -> void:
 	_tick_survival(delta)
@@ -210,6 +216,7 @@ func _physics_process(delta: float) -> void:
 	_handle_jump()
 	_handle_movement(delta)
 	_track_fall()
+	_step_up(delta)
 	move_and_slide()
 	_apply_fall_damage()
 	if global_position.y < WORLD_FLOOR:
@@ -219,12 +226,6 @@ func _physics_process(delta: float) -> void:
 	visual.animate(Vector2(velocity.x, velocity.z).length(), is_on_floor(), delta)
 	_move_camera(delta)
 	_hit_wait = maxf(0.0, _hit_wait - delta)
-	if build_mode:
-		_update_ghost_target()
-		_apply_ghost()
-		_handle_orientation_keys(delta)
-	elif Input.is_action_just_pressed("interact"):
-		_hit()
 
 # --- survival ---
 
@@ -288,11 +289,11 @@ func _warn_about(events: Array) -> void:
 	for event in events:
 		match event["to"]:
 			Survival.STATE_THIRSTY:
-				GameEvents.show_message("You are thirsty. Press R to drink.")
+				GameEvents.show_message("أنت عطشان. اضغط R لتشرب")
 			Survival.STATE_HUNGRY:
-				GameEvents.show_message("You are hungry. Press F to eat.")
+				GameEvents.show_message("أنت جائع. اضغط T لتأكل")
 			Survival.STATE_DEHYDRATED, Survival.STATE_STARVING, Survival.STATE_CRITICAL:
-				GameEvents.show_message("Find food and water now!")
+				GameEvents.show_message("ابحث عن طعام وماء فورًا!")
 
 func _push_stats(force := false) -> void:
 	var h := int(health)
@@ -315,7 +316,7 @@ func take_damage(amount: float, silent := false) -> void:
 	health = clampf(health - amount, 0.0, MAX_HEALTH)
 	_push_stats()
 	if not silent and health < 30.0 and health > 0.0:
-		GameEvents.show_message("Low health! Press B to heal.")
+		GameEvents.show_message("صحتك منخفضة! اضغط B للعلاج")
 	if health <= 0.0:
 		_die()
 
@@ -324,7 +325,7 @@ func heal(amount: float) -> void:
 	_push_stats()
 
 func _die() -> void:
-	GameEvents.show_message("You died. Respawning...")
+	GameEvents.show_message("لقد متّ. عدت إلى نقطة البداية")
 	global_position = _spawn_pos
 	velocity = Vector3.ZERO
 	_fall_speed = 0.0
@@ -347,50 +348,59 @@ func _apply_fall_damage() -> void:
 		if _fall_speed < -12.0:
 			var dmg := (-_fall_speed - 12.0) * 8.0
 			take_damage(dmg)
-			GameEvents.show_message("Fall damage: %d." % int(dmg))
+			GameEvents.show_message("ضرر السقوط: %d" % int(dmg))
 		_landing = clampf(-_fall_speed * 0.018, 0.0, 0.22)
 		_fall_speed = 0.0
 	_was_on_floor = is_on_floor()
 
-func _use_heal() -> void:
+func _use_heal(only := "") -> void:
 	if health >= MAX_HEALTH and bleeding <= 0.0:
-		GameEvents.show_message("Health already full.")
+		GameEvents.show_message("صحتك كاملة")
 		return
-	if Inventory.consume("medkit"):
+	if only != "bandage" and Inventory.consume("syringe"):
 		heal(50.0)
-		GameEvents.show_message("Used First Aid Kit (+50 HP).")
-	elif Inventory.consume("bandage"):
+		GameEvents.show_message("استخدمت الحقنة: +50 صحة")
+	elif only != "syringe" and Inventory.consume("bandage"):
 		bleeding = 0.0
 		heal(25.0)
-		GameEvents.show_message("Used Bandage (+25 HP).")
+		GameEvents.show_message("استخدمت الضماد: +25 صحة")
 	else:
-		GameEvents.show_message("No bandage or medkit. Find loot!")
+		GameEvents.show_message("لا يوجد ضماد ولا حقنة")
 
 func _eat_food() -> void:
 	if hunger >= MAX_HUNGER:
-		GameEvents.show_message("Not hungry.")
+		GameEvents.show_message("لست جائعًا")
 		return
-	if Inventory.consume("food"):
-		_apply_food("canned_food")
-		GameEvents.show_message("Ate canned food.")
-	else:
-		GameEvents.show_message("No food. Search cans!")
+	for item in ["cooked_meat", "canned_food", "berry"]:
+		if Inventory.has(item):
+			use_item(item)
+			return
+	GameEvents.show_message("لا يوجد طعام")
+
+## Eats, drinks or applies one item from the bag.
+func use_item(item: String) -> bool:
+	if item == "syringe" or item == "bandage":
+		_use_heal(item)
+		return true
+	if Items.get_food_def(item).is_empty() or not Inventory.consume(item):
+		return false
+	_apply_food(item)
+	GameEvents.show_message("%s %s" % ["شربت" if item == "water" else "أكلت", Texts.item(item)])
+	return true
 
 func _drink_water() -> void:
 	if thirst >= Config.MAX_THIRST:
-		GameEvents.show_message("Not thirsty.")
+		GameEvents.show_message("لست عطشان")
 		return
-	if not Inventory.consume("water"):
-		GameEvents.show_message("No water. Search bottles!")
-		return
-	_apply_food("water")
-	GameEvents.show_message("Drank water.")
+	if not use_item("water"):
+		GameEvents.show_message("لا يوجد ماء")
 
 ## What a food or drink restores comes from data/seed/consumables.json.
 func _apply_food(item: String) -> void:
 	var def := Items.get_food_def(item)
 	hunger = clampf(hunger + float(def.get("hungerRestore", 0)), 0.0, MAX_HUNGER)
 	thirst = clampf(thirst + float(def.get("thirstRestore", 0)), 0.0, Config.MAX_THIRST)
+	health = clampf(health + float(def.get("healthRestore", 0)), 1.0, MAX_HEALTH)
 	_push_stats(true)
 
 # --- movement / camera / anim (unchanged) ---
@@ -413,15 +423,15 @@ func _keep_on_map() -> void:
 		flat = flat.normalized() * MAP_RADIUS
 		global_position.x = flat.x
 		global_position.z = flat.y
-		GameEvents.show_message("The sea is too rough. Swim back!")
+		GameEvents.show_message("البحر هائج هنا. ارجع!")
 
 func _handle_jump() -> void:
-	if Input.is_action_just_pressed("jump") and is_on_floor() and stamina >= Config.JUMP_DRAIN:
+	if not input_locked and Input.is_action_just_pressed("jump") and is_on_floor() and stamina >= Config.JUMP_DRAIN:
 		velocity.y = JUMP_VELOCITY
 		stamina -= Config.JUMP_DRAIN
 
 func _handle_movement(delta: float) -> void:
-	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var input_dir := Vector2.ZERO if input_locked else Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var wants_sprint := Input.is_action_pressed("sprint")
 	if not wants_sprint:
 		_sprint_locked = false
@@ -477,105 +487,47 @@ func _third_person_spot() -> Vector3:
 	var free := from.distance_to(hit.position) / from.distance_to(to)
 	return THIRD_PERSON_OFFSET * maxf(free - 0.08, 0.1)
 
-func _handle_orientation_keys(delta: float) -> void:
-	_build_turn += (1.0 if Input.is_action_pressed("upgrade_build") else 0.0) * delta * 2.5
-
-# --- building ---
-
-func _select_blueprint(index: int) -> void:
-	if index < 0 or index >= BLUEPRINTS.size():
+## Lifts the player over low edges (foundations, door sills).
+func _step_up(delta: float) -> void:
+	var ahead := Vector3(velocity.x, 0, velocity.z) * delta
+	if not is_on_floor() or ahead.length() < 0.001 or not test_move(global_transform, ahead):
 		return
-	blueprint_index = index
-	_refresh_ghost_mesh()
-	var bp: Dictionary = BLUEPRINTS[blueprint_index]
-	GameEvents.notify_build_tier(bp["name"])
-	GameEvents.show_message("Selected: %s (%s)." % [bp["name"], _cost_text(bp["cost"])])
-	_update_ghost_target()
-
-func _cost_text(cost: Dictionary) -> String:
-	var parts: PackedStringArray = []
-	for item in cost:
-		parts.append("%d %s" % [cost[item], item])
-	return ", ".join(parts)
-
-func _can_afford(cost: Dictionary) -> bool:
-	for item in cost:
-		if not Inventory.has(item, cost[item]):
-			return false
-	return true
-
-func _toggle_build_mode() -> void:
-	build_mode = not build_mode
-	_ghost.visible = build_mode
-	if build_mode:
-		_select_blueprint(blueprint_index)
-	GameEvents.notify_build_mode(build_mode)
-
-func _update_ghost_target() -> void:
-	_ghost_valid = false
-	var from := camera.global_position
-	var to := from + -camera.global_transform.basis.z * BUILD_RANGE
-	var query := PhysicsRayQueryParameters3D.create(from, to, BUILD_TARGET_CAMERA_LAYER)
-	var result := get_world_3d().direct_space_state.intersect_ray(query)
-	if result:
-		var bp: Dictionary = BLUEPRINTS[blueprint_index]
-		var size: Vector3 = bp["ghost"]
-		var snapped := Vector3(
-			floori(result.position.x / _grid) * _grid + _grid * 0.5,
-			0.0,
-			floori(result.position.z / _grid) * _grid + _grid * 0.5)
-		snapped.y = result.position.y + float(bp["y_off"])
-		_ghost_target = snapped
-		_ghost_valid = true
-		_ghost_affordable = _can_afford(bp["cost"])
-
-func _apply_ghost() -> void:
-	if not _ghost_valid:
-		_ghost.visible = false
+	ahead += ahead.normalized() * 0.12
+	var lifted := global_transform.translated(Vector3(0, STEP_HEIGHT, 0))
+	if test_move(global_transform, Vector3(0, STEP_HEIGHT, 0)) or test_move(lifted, ahead):
 		return
-	_ghost.visible = true
-	_ghost.global_position = _ghost_target
-	_ghost.rotation = Vector3(0, _build_turn, 0)
-	if _ghost_affordable:
-		_target_material.albedo_color = Color(0.3, 0.9, 0.4, 0.35)
-	else:
-		_target_material.albedo_color = Color(0.9, 0.25, 0.25, 0.35)
+	var landing := KinematicCollision3D.new()
+	if test_move(lifted.translated(ahead), Vector3(0, -STEP_HEIGHT, 0), landing) and landing.get_normal().y > 0.7:
+		global_position.y += STEP_HEIGHT + landing.get_travel().y + 0.01
 
-func _place_blueprint() -> void:
-	if not _ghost_valid:
-		return
-	var bp: Dictionary = BLUEPRINTS[blueprint_index]
-	var cost: Dictionary = bp["cost"]
-	if not _can_afford(cost):
-		GameEvents.show_message("Need %s." % _cost_text(cost))
-		return
-	for item in cost:
-		Inventory.consume(item, cost[item])
-	get_parent().add_structure(bp["name"], _ghost_target, _build_turn)
-	GameEvents.show_message("%s placed." % bp["name"])
-
-# --- interact / gather ---
+# --- hands ---
 
 ## Swings the tool at whatever is in front of the eyes.
 func _hit() -> void:
 	if _hit_wait > 0.0:
 		return
 	_hit_wait = HIT_COOLDOWN
-	_hand_swing = 1.0
-	visual.chop()
 	var from := camera.global_position
 	# In third person the camera stands further back than the eyes.
 	var reach := INTERACT_RANGE + from.distance_to(camera_pivot.global_position)
 	var to := from + -camera.global_transform.basis.z * reach
 	var query := PhysicsRayQueryParameters3D.create(from, to, INTERACT_MASK)
 	var result := get_world_3d().direct_space_state.intersect_ray(query)
-	if result.is_empty():
-		return
-	var collider: Object = result.collider
-	if collider.has_method("gather"):
+	var collider: Object = result.get("collider")
+	if collider != null and collider.has_method("gather"):
+		var tool: String = collider.best_tool()
+		swing(tool if Inventory.has(tool) else "")
 		_gather_from(collider)
-	elif collider.has_method("upgrade"):
-		collider.upgrade()
+	else:
+		swing(_held)
+
+## F: doors, boxes and the cupboard; anything else is a hit.
+func _interact() -> void:
+	var node := builder.target()
+	if node != null and node.has_method("interact") and not node.prompt().is_empty():
+		node.interact()
+	else:
+		_hit()
 
 func _gather_from(node: Object) -> void:
 	var tool: String = node.best_tool()
@@ -586,6 +538,6 @@ func _gather_from(node: Object) -> void:
 	var gained: PackedStringArray = []
 	for item in drops:
 		if Inventory.add(item, int(drops[item])):
-			gained.append("+%d %s" % [int(drops[item]), Items.display_name(item)])
+			gained.append("+%d %s" % [int(drops[item]), Texts.item(item)])
 	if not gained.is_empty():
 		GameEvents.show_message("   ".join(gained))

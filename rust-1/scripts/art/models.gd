@@ -74,6 +74,29 @@ static func dead_tree(variant: int) -> ArrayMesh:
 		return b.build())
 
 
+static func hemp() -> ArrayMesh:
+	return _cached("hemp", func() -> ArrayMesh:
+		var b := MeshBuilder.new()
+		var leaf := Color(0.42, 0.62, 0.30)
+		for i in 5:
+			var turn := Basis(Vector3.UP, i * 1.26) * Basis(Vector3.RIGHT, 0.16)
+			b.cone(Vector3(0, -0.05, 0), 0.03, 0.015, 1.35, 5, leaf.darkened(0.25), turn)
+			for k in 4:
+				b.cone(turn * Vector3(0, 0.45 + k * 0.27, 0), 0.19 - k * 0.03, 0.0, 0.30, 6, leaf.lightened(k * 0.06), turn, 0.45, k)
+		return b.build())
+
+
+static func berry_bush() -> ArrayMesh:
+	return _cached("berries", func() -> ArrayMesh:
+		var b := MeshBuilder.new()
+		b.blob(Vector3(0, 0.42, 0), Vector3(0.62, 0.50, 0.60), Color(0.28, 0.47, 0.22), 0.14, 5)
+		b.blob(Vector3(0.35, 0.30, 0.25), Vector3(0.38, 0.32, 0.36), Color(0.33, 0.52, 0.25), 0.14, 8)
+		for i in 11:
+			var turn := Basis(Vector3.UP, i * 2.4) * Basis(Vector3.RIGHT, 0.5 + 0.18 * (i % 5))
+			b.blob(Vector3(0, 0.42, 0) + turn * Vector3(0, 0.58, 0), Vector3.ONE * 0.065, Color(0.85, 0.18, 0.30), 0.0, 0, 0)
+		return b.build())
+
+
 ## A tuft of grass. The tips are lighter than the roots.
 static func tuft(color: Color) -> ArrayMesh:
 	var verts := PackedVector3Array()
@@ -281,57 +304,4 @@ static func petrol_station() -> ArrayMesh:
 		b.box(Vector3(8.4, 2.9, 5.6), Vector3(0.30, 5.8, 0.30), STEEL.darkened(0.2))
 		b.box(Vector3(8.4, 6.0, 5.6), Vector3(2.4, 1.6, 0.30), red)
 		b.box(Vector3(8.4, 6.0, 5.6), Vector3(1.7, 0.9, 0.36), white)
-		return b.build())
-
-
-## The 3 m building block for each tier.
-static func building_block(tier: String) -> ArrayMesh:
-	return _cached("block" + tier, func() -> ArrayMesh:
-		var b := MeshBuilder.new()
-		match tier:
-			"Twig":
-				var twig := Color(0.74, 0.60, 0.38)
-				b.box(Vector3.ZERO, Vector3(2.7, 2.9, 2.7), twig.darkened(0.45))
-				for side in 4:
-					var turn := Basis(Vector3.UP, side * PI * 0.5)
-					for i in 11:
-						b.box(turn * Vector3(-1.4 + i * 0.28, 0, 1.42), Vector3(0.13, 2.96, 0.12),
-								twig.darkened(0.08 * (i % 3)), turn * Basis(Vector3.BACK, 0.02 * (i % 3 - 1)))
-					for y in [-0.95, 0.0, 0.95]:
-						b.box(turn * Vector3(0, y, 1.50), Vector3(3.0, 0.11, 0.08), twig.darkened(0.25), turn)
-			"Wood":
-				b.box(Vector3.ZERO, Vector3(2.8, 2.98, 2.8), WOOD_DARK)
-				for side in 4:
-					var turn := Basis(Vector3.UP, side * PI * 0.5)
-					for i in 8:
-						b.box(turn * Vector3(0, -1.31 + i * 0.374, 1.42), Vector3(2.8, 0.345, 0.14),
-								WOOD.darkened(0.07 * (i * 5 % 3)), turn)
-					b.box(turn * Vector3(1.41, 0, 1.41), Vector3(0.22, 3.0, 0.22), WOOD_DARK, turn)
-			"Stone":
-				b.box(Vector3.ZERO, Vector3(2.8, 2.98, 2.8), STONE.darkened(0.45))
-				for side in 4:
-					var turn := Basis(Vector3.UP, side * PI * 0.5)
-					for row in 6:
-						for i in 4:
-							var x := -1.12 + i * 0.75 - (0.0 if row % 2 == 0 else 0.18)
-							b.box(turn * Vector3(clampf(x, -1.13, 1.13), -1.24 + row * 0.497, 1.42), Vector3(0.70, 0.455, 0.16),
-									STONE.darkened(0.06 * ((row * 3 + i * 5) % 4)), turn, 0.96)
-			_:
-				var plate := STEEL if tier == "Sheet Metal" else Color(0.33, 0.37, 0.42)
-				b.box(Vector3.ZERO, Vector3(2.8, 2.98, 2.8), plate.darkened(0.35))
-				for side in 4:
-					var turn := Basis(Vector3.UP, side * PI * 0.5)
-					if tier == "Sheet Metal":
-						for i in 12:
-							b.box(turn * Vector3(-1.32 + i * 0.24, 0, 1.42), Vector3(0.15, 2.9, 0.14),
-									plate.darkened(0.10 * (i % 2)), turn)
-					else:
-						for x in [-0.73, 0.73]:
-							for y in [-0.73, 0.73]:
-								b.box(turn * Vector3(x, y, 1.42), Vector3(1.38, 1.38, 0.18), plate, turn, 0.97)
-								for cx in [-0.55, 0.55]:
-									for cy in [-0.55, 0.55]:
-										b.box(turn * Vector3(x + cx, y + cy, 1.53), Vector3(0.12, 0.12, 0.06), plate.lightened(0.35), turn)
-					for y in [-1.42, 1.42]:
-						b.box(turn * Vector3(0, y, 1.46), Vector3(3.0, 0.16, 0.16), plate.darkened(0.2), turn)
 		return b.build())

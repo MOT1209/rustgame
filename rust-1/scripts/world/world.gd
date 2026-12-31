@@ -8,6 +8,7 @@ const PICKUP_PROTOTYPE := preload("res://scenes/world/pickup.tscn")
 const GRASS_SHADER := preload("res://shaders/grass.gdshader")
 const ResourceNode := preload("res://scripts/world/resource_node.gd")
 const WorldSave := preload("res://scripts/world/world_save.gd")
+const GameMenu := preload("res://scripts/ui/game_menu.gd")
 const PauseMenu := preload("res://scripts/ui/pause_menu.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 const Config := preload("res://scripts/core/config.gd")
@@ -18,6 +19,8 @@ const ROCK_COUNT := 46
 const ORE_COUNT := 14  # of each ore
 const BARREL_COUNT := 26
 const CRYSTAL_COUNT := 7
+const HEMP_COUNT := 30
+const BERRY_COUNT := 24
 const GRASS_COUNT := 9000
 
 const CABINS := [
@@ -36,10 +39,12 @@ const LOOT := {
 
 const LOOT_RESPAWN := 600.0  # seconds
 const STRUCTURES := {
-	"Wall": preload("res://scenes/world/building.tscn"),
 	"Tent": preload("res://scenes/world/tent.tscn"),
 	"Bonfire": preload("res://scenes/world/bonfire.tscn"),
+	"Box": preload("res://scenes/world/storage_box.tscn"),
 }
+const BuildingPiece := preload("res://scripts/world/building_piece.gd")
+const CUPBOARD_RADIUS := 25.0
 
 ## Set by the main menu: load the saved game instead of starting a new one.
 static var continue_saved := false
@@ -49,6 +54,8 @@ static var continue_saved := false
 @export var save_key := Config.SAVE_KEY
 
 var day := 1
+var menu: GameMenu
+var rules := BuildRules.new()
 ## Harvested nodes and collected loot: number -> seconds until it is back.
 var regrowing: Dictionary = {}
 var loot_waiting: Dictionary = {}
@@ -58,6 +65,7 @@ var _loot_spots: Array[Dictionary] = []
 var _live_nodes: Dictionary = {}
 var _live_loot: Dictionary = {}
 var _autosave := Config.AUTOSAVE_INTERVAL
+var _grass: Array[MultiMeshInstance3D] = []
 
 ## 0..1 (0.25 = noon, 0.5 = sunset). The day length and the start time are
 ## shared with the JS game.
@@ -85,12 +93,15 @@ func _ready() -> void:
 	_spawn_crystals()
 	_spawn_loot()
 	_spawn_grass()
+	_spawn_plants()
+	menu = GameMenu.new()
+	add_child(menu)
 	add_child(PauseMenu.new())
 	if saved.is_empty():
-		GameEvents.show_message("Survive! Hit trees and stones, build (Q), heal (B).")
+		GameEvents.show_message("انجُ! اجمع الخشب والحجر، ثم افتح التصنيع بزر C")
 	else:
 		WorldSave.restore(self, saved)
-		GameEvents.show_message("Welcome back! Day %d." % day)
+		GameEvents.show_message("أهلًا بعودتك! اليوم %d" % day)
 	_tick_day_night(0.0)
 	GameEvents.notify_day(day)
 
@@ -101,7 +112,7 @@ func save_game() -> bool:
 	_autosave = Config.AUTOSAVE_INTERVAL
 	var ok := SaveSystem.write(WorldSave.capture(self), save_key)
 	if not ok:
-		GameEvents.show_message("Saving failed!")
+		GameEvents.show_message("تعذّر الحفظ!")
 	return ok
 
 
@@ -114,7 +125,7 @@ func _notification(what: int) -> void:
 
 # --- things the player builds ---
 
-func add_structure(kind: String, pos: Vector3, turn: float, tier = null, health = null) -> Node3D:
+func add_structure(kind: String, pos: Vector3, turn: float, items = []) -> Node3D:
 	if not STRUCTURES.has(kind):
 		return null
 	var node: Node3D = STRUCTURES[kind].instantiate()
@@ -122,9 +133,124 @@ func add_structure(kind: String, pos: Vector3, turn: float, tier = null, health 
 	node.position = pos
 	node.rotation.y = turn
 	add_child(node)
-	if tier is String and node.has_method("set_tier"):
-		node.set_tier(tier, health)
+	if node.get("storage") != null:
+		_fill_storage(node, items)
 	return node
+
+
+func _fill_storage(node: Node, items) -> void:
+	if items is Array:
+		for item in items:
+			if item is Dictionary:
+				node.storage.add(str(item.get("id", "")), int(item.get("count", 0)))
+
+
+## A house piece in a slot of the building grid.
+func add_piece(entry: Dictionary, tier := "Twig", saved := {}) -> Node3D:
+	rules.add(entry)
+	var piece := BuildingPiece.new()
+	piece.setup(entry, tier)
+	piece.set_meta("structure", "Piece")
+	add_child(piece)
+	if saved.has("health"):
+		piece.set_tier(tier, saved["health"])
+	if saved.get("open", false) == true:
+		piece.is_open = true
+	if saved.get("door", false) == true:
+		piece.hang_door()
+	if piece.storage:
+		_fill_storage(piece, saved.get("items", []))
+	if entry["piece"] == "foundation":
+		_clear_grass(piece.position)
+	return piece
+
+
+func pieces() -> Array:
+	return structures().filter(func(n: Node) -> bool: return n.get_meta("structure") == "Piece")
+
+
+## Takes a piece away, and everything that stood on it.
+func remove_piece(piece: Node3D) -> void:
+	rules.remove(piece.entry["key"])
+	var gone := rules.collapse()
+	piece.queue_free()
+	for other in pieces():
+		if other.entry["key"] in gone:
+			_drop_storage(other)
+			other.queue_free()
+	if not gone.is_empty():
+		GameEvents.show_message("انهارت %d قطع كانت فوقها" % gone.size())
+
+
+## What a collapsing cupboard held goes back to the bag as far as it fits.
+func _drop_storage(piece: Node) -> void:
+	if piece.storage:
+		for item in piece.storage.to_array():
+			Inventory.add(item["id"], item["count"])
+
+
+## Why no foundation can stand in this cell ("" = free).
+func blocked_reason(cell: Vector2i) -> String:
+	var at := Vector2(cell) * BuildRules.CELL
+	if absf(Terrain.road_offset(at.x, at.y)) < 5.6:
+		return "لا يمكن البناء على الشارع"
+	if at.distance_to(STATION) < 14.0:
+		return "المكان محجوز"
+	for cabin in CABINS:
+		if at.distance_to(cabin[0]) < 7.0:
+			return "المكان محجوز"
+	for node: Node3D in _live_nodes.values():
+		if is_instance_valid(node) and absf(node.position.x - at.x) < 2.3 and absf(node.position.z - at.y) < 2.3:
+			return "أزل ما يسد المكان أولًا"
+	return ""
+
+
+# --- upkeep ---
+
+## Pieces near a cupboard, and what they need every day.
+func pieces_near(cupboard: Node3D) -> Array:
+	return pieces().filter(func(p: Node3D) -> bool: return p.position.distance_to(cupboard.position) <= CUPBOARD_RADIUS)
+
+
+func upkeep_of(cupboard: Node3D) -> Dictionary:
+	return BuildRules.upkeep(pieces_near(cupboard).map(func(p: Node) -> String: return p.tier))
+
+
+## Every sunrise: a stocked cupboard pays for its house, the rest decays.
+func _daily_upkeep() -> void:
+	var safe := {}
+	for cupboard in pieces():
+		if cupboard.storage == null:
+			continue
+		var need := upkeep_of(cupboard)
+		var can_pay := true
+		for item in need:
+			can_pay = can_pay and cupboard.storage.has(item, need[item])
+		if not can_pay:
+			continue
+		for item in need:
+			cupboard.storage.consume(item, need[item])
+		for piece in pieces_near(cupboard):
+			safe[piece] = true
+	var weak := pieces().filter(func(p: Node) -> bool: return not safe.has(p))
+	for piece in weak:
+		if not is_instance_valid(piece) or piece.is_queued_for_deletion():
+			continue
+		piece.health -= piece.max_health * BuildRules.DECAY_PER_DAY
+		if piece.health < 1.0:
+			_drop_storage(piece)
+			remove_piece(piece)
+	if not weak.is_empty():
+		GameEvents.show_message("بيتك يتآكل! ضع مواد في خزانة الحماية")
+
+
+func _clear_grass(at: Vector3) -> void:
+	for node in _grass:
+		var multi: MultiMesh = node.multimesh
+		for i in multi.instance_count:
+			var t := multi.get_instance_transform(i)
+			if absf(t.origin.x - at.x) < 1.8 and absf(t.origin.z - at.z) < 1.8:
+				multi.set_instance_transform(i, t.scaled_local(Vector3.ONE * 0.001))
 
 
 func structures() -> Array:
@@ -269,6 +395,15 @@ func _spawn_resources() -> void:
 		_add_resource(ResourceNode.Kind.BARREL, _roadside(), 1.0)
 
 
+## Hemp and berries come last, so the numbers of the older nodes in a saved
+## game stay the same.
+func _spawn_plants() -> void:
+	for i in HEMP_COUNT:
+		_add_resource(ResourceNode.Kind.HEMP, _spot(0.5, 1.0), _rng.randf_range(0.9, 1.3))
+	for i in BERRY_COUNT:
+		_add_resource(ResourceNode.Kind.BERRY, _spot(0.5, 1.0), _rng.randf_range(0.9, 1.2))
+
+
 ## Fallen stars: glowing violet crystals in a ring of burnt stones.
 func _spawn_crystals() -> void:
 	for i in CRYSTAL_COUNT:
@@ -346,6 +481,7 @@ func _spawn_grass() -> void:
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.visibility_range_end = 95.0
 		add_child(node)
+		_grass.append(node)
 
 
 # --- day and night ---
@@ -361,6 +497,7 @@ func _tick_day_night(delta: float) -> void:
 		_time_of_day -= 1.0
 		day += 1
 		GameEvents.notify_day(day)
+		_daily_upkeep()
 	var angle := _time_of_day * TAU
 	var elevation := sin(angle)  # >0 day, <0 night
 	var day := smoothstep(-0.12, 0.25, elevation)

@@ -13,6 +13,7 @@ const SUITES := [
 	preload("res://tests/test_stamina.gd"),
 	preload("res://tests/test_inventory_crafting.gd"),
 	preload("res://tests/test_save.gd"),
+	preload("res://tests/test_building.gd"),
 ]
 
 

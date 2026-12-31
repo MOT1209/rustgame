@@ -2,10 +2,10 @@ extends StaticBody3D
 ## Harvestable node: tree, rock, ore or barrel. Hits, yields and tools come
 ## from the shared data/seed/resource_nodes.json.
 
-enum Kind { TREE, ROCK, IRON, SULFUR, BARREL }
+enum Kind { TREE, ROCK, IRON, SULFUR, BARREL, HEMP, BERRY }
 
 const DATA_PATH := "res://data/seed/resource_nodes.json"
-const TYPES := ["tree", "rock", "iron", "sulfur", "barrel"]
+const TYPES := ["tree", "rock", "iron", "sulfur", "barrel", "hemp", "berry_bush"]
 const TOOLS := {"Axe": "stone_hatchet", "Pickaxe": "stone_pickaxe"}
 
 static var _data: Dictionary = {}
@@ -41,6 +41,9 @@ func _ready() -> void:
 			var paint: Color = [Color(0.75, 0.28, 0.20), Color(0.24, 0.44, 0.62), Color(0.80, 0.62, 0.22)][variant % 3]
 			mesh_root.add_child(GameModels.show(GameModels.barrel(paint), 0.02))
 			box.size = Vector3(0.8, 1.1, 0.8)
+		Kind.HEMP, Kind.BERRY:
+			mesh_root.add_child(GameModels.show(GameModels.hemp() if kind == Kind.HEMP else GameModels.berry_bush(), 0.02))
+			box.size = Vector3(1.0, 1.3, 1.0)
 		_:
 			var ore := Color.TRANSPARENT
 			if kind == Kind.IRON:

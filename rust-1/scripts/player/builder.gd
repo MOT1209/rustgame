@@ -1,0 +1,301 @@
+extends Node3D
+## Building with the plan (Q), placing crafted things, and working on a house
+## with the hammer: upgrade or repair (H), take down (X, twice).
+
+const RANGE := 9.0
+const REACH := 5.0
+const DEMOLISH_WINDOW := 2.5
+
+## Things from the bag (or paid with wood) that stand anywhere on the ground.
+const FREE := {
+	"tent": {"kind": "Tent", "cost": {"wood": 50}, "size": Vector3(3.2, 2.4, 3.6)},
+	"campfire": {"kind": "Bonfire", "cost": {"campfire": 1}, "size": Vector3(1.6, 0.7, 1.6)},
+	"wooden_box": {"kind": "Box", "cost": {"wooden_box": 1}, "size": Vector3(1.28, 0.95, 0.88)},
+}
+## The build bar: the house pieces, then the tent.
+const BAR := ["foundation", "wall", "window", "door", "floor", "stairs", "roof", "cupboard", "tent"]
+
+var active := false
+var selected := "wall"
+## The placeable thing under the crosshair right now ({} = none).
+var plan: Dictionary = {}
+var reason := ""
+
+var _ghost: MeshInstance3D
+var _ghost_material := StandardMaterial3D.new()
+var _turn := 0
+var _from_bag := false
+var _target: Node3D
+var _demolish_wait := 0.0
+
+@onready var player: CharacterBody3D = get_parent()
+@onready var world: Node3D = player.get_parent()
+
+
+func _ready() -> void:
+	_ghost_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_ghost_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_ghost = MeshInstance3D.new()
+	_ghost.top_level = true
+	_ghost.visible = false
+	_ghost.material_override = _ghost_material
+	_ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_ghost)
+
+
+func _physics_process(delta: float) -> void:
+	_demolish_wait = maxf(0.0, _demolish_wait - delta)
+	if active:
+		_update_plan()
+	_update_target()
+
+
+# --- choosing ---
+
+static func cost_of(id: String) -> Dictionary:
+	return FREE[id]["cost"] if FREE.has(id) else BuildRules.PIECES[id]["cost"]
+
+
+static func name_of(id: String) -> String:
+	return Texts.item(id) if FREE.has(id) else BuildRules.PIECES[id]["name"]
+
+
+func toggle() -> void:
+	if active:
+		stop()
+	elif not Inventory.has("building_plan"):
+		GameEvents.show_message("اصنع مخطط بناء أولًا من التصنيع (C) — 20 خشب")
+	else:
+		_from_bag = false
+		start(selected if selected in BAR else "foundation")
+
+
+func start(id: String, from_bag := false) -> void:
+	active = true
+	_from_bag = from_bag
+	select(id)
+	GameEvents.notify_build_mode(not from_bag)
+
+
+func stop() -> void:
+	active = false
+	plan = {}
+	_ghost.visible = false
+	GameEvents.notify_build_mode(false)
+	GameEvents.notify_build_hint("", true)
+
+
+func select(id: String) -> void:
+	selected = id
+	if FREE.has(id):
+		var mesh := BoxMesh.new()
+		mesh.size = FREE[id]["size"]
+		_ghost.mesh = mesh
+	else:
+		_ghost.mesh = BuildingModels.mesh(id, "Wood")
+	GameEvents.notify_build_tier(id)
+
+
+func turn() -> void:
+	_turn = (_turn + 1) % 4
+
+
+# --- finding the place ---
+
+func _ray(reach: float) -> Dictionary:
+	var camera: Camera3D = player.camera
+	var from := camera.global_position
+	reach += from.distance_to(player.camera_pivot.global_position)
+	var query := PhysicsRayQueryParameters3D.create(from, from - camera.global_basis.z * reach, player.INTERACT_MASK)
+	return get_world_3d().direct_space_state.intersect_ray(query)
+
+
+func _update_plan() -> void:
+	plan = {}
+	reason = ""
+	var hit := _ray(RANGE)
+	if FREE.has(selected):
+		_plan_free(hit)
+	elif selected == "foundation":
+		_plan_foundation(hit)
+	else:
+		_plan_piece()
+	var can_pay: bool = player.can_afford(cost_of(selected))
+	_ghost.visible = not plan.is_empty()
+	if not plan.is_empty():
+		_ghost.global_transform = plan["at"]
+		if not can_pay:
+			reason = "تحتاج %s" % Texts.cost(cost_of(selected))
+	var ok := not plan.is_empty() and reason.is_empty()
+	_ghost_material.albedo_color = Color(0.30, 0.95, 0.45, 0.45) if ok else Color(0.95, 0.30, 0.25, 0.45)
+	GameEvents.notify_build_hint("المكان مناسب — انقر للبناء" if ok else reason, ok)
+
+
+func _plan_free(hit: Dictionary) -> void:
+	if hit.is_empty() or hit["normal"].y < 0.7:
+		reason = "انظر إلى أرض قريبة"
+		return
+	var size: Vector3 = FREE[selected]["size"]
+	var spot: Vector3 = hit["position"]
+	plan = {"spot": spot, "at": Transform3D(Basis(Vector3.UP, _angle()), spot + Vector3(0, size.y * 0.5, 0))}
+	if spot.y < 0.3:
+		reason = "لا يمكن البناء في الماء"
+
+
+## Free things turn with the player, plus the R key.
+func _angle() -> float:
+	return player.rotation.y + _turn * PI * 0.5
+
+
+func _plan_foundation(hit: Dictionary) -> void:
+	if hit.is_empty():
+		reason = "انظر إلى أرض قريبة"
+		return
+	var at: Vector3 = hit["position"]
+	var cell := Vector2i(roundi(at.x / BuildRules.CELL), roundi(at.z / BuildRules.CELL))
+	var low := INF
+	var high := -INF
+	for x in [-1.5, 0.0, 1.5]:
+		for z in [-1.5, 0.0, 1.5]:
+			var h: float = world.terrain.height_at(cell.x * 3.0 + x, cell.y * 3.0 + z)
+			low = minf(low, h)
+			high = maxf(high, h)
+	var base: float = world.rules.neighbour_base(cell)
+	if is_nan(base):
+		base = high + 0.18
+	var e := BuildRules.entry("foundation", cell, 0, 0, base)
+	plan = {"entry": e, "at": BuildRules.transform_of(e)}
+	if not world.rules.is_allowed(e):
+		reason = "يوجد أساس هنا"
+	elif low < 0.4:
+		reason = "لا يمكن البناء في الماء"
+	elif high > base - 0.02 or low < base - 2.4:
+		reason = "الأرض هنا مائلة أو مرتفعة"
+	else:
+		reason = world.blocked_reason(cell)
+
+
+## Of all free slots, the one closest to the line of sight.
+func _plan_piece() -> void:
+	var camera: Camera3D = player.camera
+	var from := camera.global_position
+	var forward := -camera.global_basis.z
+	var side := (roundi(player.rotation.y / (PI * 0.5)) + _turn) % 4
+	side = (side + 4) % 4
+	var best := 1.9
+	for e in world.rules.options(selected, side):
+		var at := BuildRules.transform_of(e)
+		var middle := at.origin + Vector3(0, 1.2 if selected in BuildRules.WALLS or selected in ["stairs", "cupboard", "roof"] else 0.0, 0)
+		var along := (middle - from).dot(forward)
+		if along < 0.3 or along > RANGE + 2.0:
+			continue
+		var off := middle.distance_to(from + forward * along) + along * 0.05
+		if off < best:
+			best = off
+			plan = {"entry": e, "at": at}
+	if plan.is_empty():
+		reason = {
+			"floor": "الأرضية تحتاج جدارًا تحتها", "roof": "السقف يحتاج جدارًا تحته",
+			"stairs": "الدرج يحتاج أساسًا بلا أرضية فوقه", "cupboard": "الخزانة تحتاج أساسًا أو أرضية",
+		}.get(selected, "الجدار يحتاج أساسًا أو أرضية")
+
+
+func place() -> bool:
+	_update_plan()
+	if plan.is_empty() or not reason.is_empty():
+		if not reason.is_empty():
+			GameEvents.show_message(reason)
+		return false
+	var cost := cost_of(selected)
+	for item in cost:
+		Inventory.consume(item, cost[item])
+	if FREE.has(selected):
+		world.add_structure(FREE[selected]["kind"], plan["spot"], _angle())
+	else:
+		world.add_piece(plan["entry"])
+	player.swing("building_plan" if not _from_bag else "")
+	if _from_bag:
+		stop()
+	return true
+
+
+# --- working on what stands ---
+
+## The house piece or object behind a collider, or null.
+static func owner_of(collider: Object) -> Node3D:
+	if collider == null:
+		return null
+	if collider.has_meta("piece"):
+		return collider.get_meta("piece")
+	return collider if collider.has_meta("structure") or collider.has_method("piece_id") else null
+
+
+func target() -> Node3D:
+	return _target if is_instance_valid(_target) else null
+
+
+func _update_target() -> void:
+	var hit := _ray(REACH)
+	var found: Node3D = null if hit.is_empty() or active else owner_of(hit["collider"])
+	if found != _target:
+		_demolish_wait = 0.0
+	_target = found
+	GameEvents.notify_target(found, Inventory.has("hammer"))
+
+
+func upgrade() -> bool:
+	var piece := target()
+	if piece == null or not piece.has_method("set_tier"):
+		return false
+	if not Inventory.has("hammer"):
+		GameEvents.show_message("تحتاج مطرقة. اصنعها من التصنيع (C) — 100 خشب")
+		return false
+	var repairing: bool = piece.health < piece.max_health
+	var goal: String = piece.tier if repairing else BuildRules.next_tier(piece.tier)
+	if goal.is_empty():
+		GameEvents.show_message("هذا أقوى مستوى")
+		return false
+	var cost := BuildRules.repair_cost(piece.tier) if repairing else BuildRules.tier_cost(goal)
+	if not player.can_afford(cost):
+		GameEvents.show_message("تحتاج %s" % Texts.cost(cost))
+		return false
+	for item in cost:
+		Inventory.consume(item, cost[item])
+	piece.set_tier(goal)
+	player.swing("hammer")
+	GameEvents.show_message("تم الإصلاح" if repairing else "تمت الترقية إلى %s" % Texts.TIERS[goal])
+	return true
+
+
+## The first press asks, the second one does it. Half of the wood comes back.
+func demolish() -> bool:
+	var node := target()
+	if node == null:
+		return false
+	if not Inventory.has("hammer"):
+		GameEvents.show_message("تحتاج مطرقة للهدم")
+		return false
+	if node.get("storage") != null and not node.storage.items.is_empty():
+		GameEvents.show_message("أفرغه من الأغراض أولًا")
+		return false
+	if _demolish_wait <= 0.0:
+		_demolish_wait = DEMOLISH_WINDOW
+		GameEvents.show_message("اضغط X مرة ثانية للهدم")
+		return false
+	_demolish_wait = 0.0
+	player.swing("hammer")
+	if node.has_method("piece_id"):
+		var cost: Dictionary = BuildRules.PIECES[node.piece_id()]["cost"]
+		for item in cost:
+			Inventory.add(item, cost[item] / 2)
+		if node.has_door:
+			Inventory.add("wooden_door")
+		world.remove_piece(node)
+	else:
+		for id in FREE:
+			if FREE[id]["kind"] == node.get_meta("structure"):
+				var cost: Dictionary = FREE[id]["cost"]
+				for item in cost:
+					Inventory.add(item, maxi(1, cost[item] / 2))
+		node.queue_free()
+	return true

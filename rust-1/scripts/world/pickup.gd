@@ -11,15 +11,6 @@ const ITEM_MODELS := {
 	"wood": "res://assets/models/pack/WoodLog.glb",
 }
 
-const ITEM_NAMES := {
-	"food": "Canned Food",
-	"water": "Water Bottle",
-	"bandage": "Bandage",
-	"medkit": "First Aid Kit",
-	"backpack": "Backpack",
-	"wood": "Wood Log",
-}
-
 const COLLECT_RADIUS := 1.8
 const BOB_SPEED := 2.0
 const BOB_HEIGHT := 0.15
@@ -72,9 +63,8 @@ func _try_collect() -> void:
 		return
 	if item_id == "backpack":
 		Inventory.grant_backpack()
-		GameEvents.show_message("Picked up Backpack.")
 		queue_free()
 		return
 	if Inventory.add(item_id, amount):
-		GameEvents.show_message("Picked up %s." % ITEM_NAMES.get(item_id, item_id))
+		GameEvents.show_message("أخذت: %s" % Texts.item(Inventory.resolve_id(item_id)))
 		queue_free()

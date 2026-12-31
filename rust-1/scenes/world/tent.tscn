@@ -7,7 +7,7 @@
 size = Vector3(3, 2.5, 3.5)
 
 [node name="Tent" type="StaticBody3D"]
-collision_layer = 4
+collision_layer = 5
 collision_mask = 1
 script = ExtResource("1_tent")
 

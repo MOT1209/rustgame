@@ -1,7 +1,8 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/main_menu.gd" id="1_menu"]
 
+[ext_resource type="FontVariation" path="res://assets/ui/font_bold.tres" id="3_bold"]
 [ext_resource type="Texture2D" path="res://assets/ui/menu_background.jpg" id="2_bg"]
 
 [node name="MainMenu" type="Control"]
@@ -37,15 +38,16 @@ grow_vertical = 2
 theme_override_constants/separation = 20
 
 [node name="Title" type="Label" parent="Center"]
-text = "RUST SURVIVAL 3D"
+text = "جزيرة النجاة"
 horizontal_alignment = 1
 theme_override_colors/font_color = Color(1, 0.96, 0.86, 1)
 theme_override_colors/font_outline_color = Color(0.1, 0.09, 0.12, 1)
 theme_override_constants/outline_size = 14
-theme_override_font_sizes/font_size = 48
+theme_override_font_sizes/font_size = 60
+theme_override_fonts/font = ExtResource("3_bold")
 
 [node name="Subtitle" type="Label" parent="Center"]
-text = "Gather. Build. Survive the night."
+text = "اجمع، ابنِ، وانجُ من الليل"
 horizontal_alignment = 1
 theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_colors/font_outline_color = Color(0.1, 0.09, 0.12, 1)
@@ -56,13 +58,13 @@ theme_override_font_sizes/font_size = 18
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 28
-text = "CONTINUE"
+text = "متابعة"
 
 [node name="StartButton" type="Button" parent="Center"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
-text = "      PLAY      "
+text = "ابدأ اللعب"
 theme_override_font_sizes/font_size = 28
 
 [node name="SaveStatus" type="Label" parent="Center"]
@@ -74,8 +76,9 @@ theme_override_constants/outline_size = 8
 theme_override_font_sizes/font_size = 18
 
 [node name="Hints" type="Label" parent="Center"]
-text = "WASD: Move | Shift: Sprint | Space: Jump
-Click: Hit | Q: Build | T: Bag | V: Camera"
+text_direction = 2
+text = "WASD حركة   Shift ركض   Space قفز   النقر: ضرب
+C تصنيع   E حقيبة   F تفاعل   Q بناء   V كاميرا"
 horizontal_alignment = 1
 theme_override_colors/font_color = Color(1, 1, 1, 0.95)
 theme_override_colors/font_outline_color = Color(0.1, 0.09, 0.12, 1)

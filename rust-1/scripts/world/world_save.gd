@@ -31,13 +31,16 @@ static func capture(world: Node) -> Dictionary:
 	data["world"]["day"] = world.day
 	data["world"]["respawns"] = _pairs(world.regrowing)
 	for node: Node3D in world.structures():
-		data["buildings"]["structures"].append({
+		var item := {
 			"type": node.get_meta("structure"),
 			"position": _to_dict(node.position),
 			"rotation": node.rotation.y,
-			"tier": node.get("tier"),
-			"health": node.get("health"),
-		})
+		}
+		if node.has_method("save_data"):
+			item.merge(node.save_data())
+		elif node.get("storage") != null:
+			item["items"] = node.storage.to_array()
+		data["buildings"]["structures"].append(item)
 	data["godot"] = {
 		"seed": world.world_seed,
 		"layout": LAYOUT,
@@ -60,11 +63,10 @@ static func prepare(world: Node, data: Dictionary) -> void:
 
 ## The rest, once the world stands.
 static func restore(world: Node, data: Dictionary) -> void:
+	Inventory.restore(data["inventory"], int(data["godot"].get("capacity", Inventory.BASE_CAPACITY)))
 	for entry in data["buildings"]["structures"]:
 		if entry is Dictionary:
-			world.add_structure(str(entry.get("type", "")), _to_vector(entry.get("position")),
-					float(entry.get("rotation", 0.0)), entry.get("tier"), entry.get("health"))
-	Inventory.restore(data["inventory"], int(data["godot"].get("capacity", Inventory.BASE_CAPACITY)))
+			_restore_structure(world, entry)
 	var player: Node3D = world.player
 	for key in STATS:
 		player.set(key, float(data["player"]["stats"][key]))
@@ -73,6 +75,21 @@ static func restore(world: Node, data: Dictionary) -> void:
 	player.global_position = pos
 	player.rotation.y = float(data["player"]["rotation"]["y"])
 	player.refresh_hud()
+
+
+static func _restore_structure(world: Node, entry: Dictionary) -> void:
+	match str(entry.get("type", "")):
+		"Piece":
+			var id := str(entry.get("piece", ""))
+			var cell = entry.get("cell")
+			if BuildRules.PIECES.has(id) and cell is Array and cell.size() == 2:
+				world.add_piece(BuildRules.entry(id, Vector2i(int(cell[0]), int(cell[1])), int(entry.get("level", 0)),
+						int(entry.get("side", 0)), float(entry.get("base", 0.0))), str(entry.get("tier", "Twig")), entry)
+		"Wall":
+			# The old 3 m cubes are gone; their wood comes back.
+			Inventory.add("wood", 10)
+		var kind:
+			world.add_structure(kind, _to_vector(entry.get("position")), float(entry.get("rotation", 0.0)), entry.get("items", []))
 
 
 static func _to_dict(v: Vector3) -> Dictionary:
