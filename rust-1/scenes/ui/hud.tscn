@@ -69,6 +69,17 @@ max_value = 100.0
 value = 100.0
 show_percentage = false
 
+[node name="DayLabel" type="Label" parent="."]
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -160.0
+offset_top = 12.0
+offset_right = -18.0
+offset_bottom = 42.0
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 2
+text = "Day 1"
+
 [node name="CountsLabel" type="Label" parent="."]
 offset_left = 18.0
 offset_top = 14.0
@@ -136,7 +147,7 @@ theme_override_colors/font_color = Color(1, 1, 1, 0.75)
 horizontal_alignment = 2
 text = "WASD move | Shift sprint | Space jump
 Click or E: hit, gather, upgrade | V camera
-Q build (H turns) | T bag | F eat | R drink | B heal"
+Q build (H turns) | T bag | F eat | R drink | B heal | Esc menu"
 
 [node name="InventoryPanel" type="PanelContainer" parent="."]
 visible = false

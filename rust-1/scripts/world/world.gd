@@ -7,6 +7,8 @@ const RESOURCE_PROTOTYPE := preload("res://scenes/world/resource_node.tscn")
 const PICKUP_PROTOTYPE := preload("res://scenes/world/pickup.tscn")
 const GRASS_SHADER := preload("res://shaders/grass.gdshader")
 const ResourceNode := preload("res://scripts/world/resource_node.gd")
+const WorldSave := preload("res://scripts/world/world_save.gd")
+const PauseMenu := preload("res://scripts/ui/pause_menu.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 const Config := preload("res://scripts/core/config.gd")
 
@@ -32,7 +34,30 @@ const LOOT := {
 	"backpack": 2,
 }
 
+const LOOT_RESPAWN := 600.0  # seconds
+const STRUCTURES := {
+	"Wall": preload("res://scenes/world/building.tscn"),
+	"Tent": preload("res://scenes/world/tent.tscn"),
+	"Bonfire": preload("res://scenes/world/bonfire.tscn"),
+}
+
+## Set by the main menu: load the saved game instead of starting a new one.
+static var continue_saved := false
+
 @export var world_seed := 2027
+## Tests point this at their own file.
+@export var save_key := Config.SAVE_KEY
+
+var day := 1
+## Harvested nodes and collected loot: number -> seconds until it is back.
+var regrowing: Dictionary = {}
+var loot_waiting: Dictionary = {}
+
+var _node_spots: Array[Dictionary] = []
+var _loot_spots: Array[Dictionary] = []
+var _live_nodes: Dictionary = {}
+var _live_loot: Dictionary = {}
+var _autosave := Config.AUTOSAVE_INTERVAL
 
 ## 0..1 (0.25 = noon, 0.5 = sunset). The day length and the start time are
 ## shared with the JS game.
@@ -47,6 +72,11 @@ var _sky: ShaderMaterial
 
 
 func _ready() -> void:
+	var saved := SaveSystem.read(save_key) if continue_saved else {}
+	continue_saved = false
+	Inventory.reset()
+	if not saved.is_empty():
+		WorldSave.prepare(self, saved)
 	_rng.seed = world_seed
 	_sky = world_env.environment.sky.sky_material
 	player.place_at(Vector3(0, terrain.height_at(0, 0) + 0.2, 0))
@@ -55,12 +85,95 @@ func _ready() -> void:
 	_spawn_crystals()
 	_spawn_loot()
 	_spawn_grass()
+	add_child(PauseMenu.new())
+	if saved.is_empty():
+		GameEvents.show_message("Survive! Hit trees and stones, build (Q), heal (B).")
+	else:
+		WorldSave.restore(self, saved)
+		GameEvents.show_message("Welcome back! Day %d." % day)
 	_tick_day_night(0.0)
-	GameEvents.show_message("Survive! Hit trees and stones, build (Q), heal (B).")
+	GameEvents.notify_day(day)
 
+
+# --- saving ---
+
+func save_game() -> bool:
+	_autosave = Config.AUTOSAVE_INTERVAL
+	var ok := SaveSystem.write(WorldSave.capture(self), save_key)
+	if not ok:
+		GameEvents.show_message("Saving failed!")
+	return ok
+
+
+## Closing the window, or leaving the app on a phone.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+		if is_node_ready():
+			save_game()
+
+
+# --- things the player builds ---
+
+func add_structure(kind: String, pos: Vector3, turn: float, tier = null, health = null) -> Node3D:
+	if not STRUCTURES.has(kind):
+		return null
+	var node: Node3D = STRUCTURES[kind].instantiate()
+	node.set_meta("structure", kind)
+	node.position = pos
+	node.rotation.y = turn
+	add_child(node)
+	if tier is String and node.has_method("set_tier"):
+		node.set_tier(tier, health)
+	return node
+
+
+func structures() -> Array:
+	return get_children().filter(func(n: Node) -> bool:
+		return n.has_meta("structure") and not n.is_queued_for_deletion())
+
+
+# --- growing back ---
+
+func _grow_back(delta: float) -> void:
+	for id in _live_nodes.keys():
+		if not is_instance_valid(_live_nodes[id]) or _live_nodes[id].hits_left <= 0:
+			_live_nodes.erase(id)
+			regrowing[id] = _node_spots[id]["wait"]
+	for id in _live_loot.keys():
+		if not is_instance_valid(_live_loot[id]) or _live_loot[id].is_queued_for_deletion():
+			_live_loot.erase(id)
+			loot_waiting[id] = LOOT_RESPAWN
+	_count_down(regrowing, _node_spots, delta, _place_node)
+	_count_down(loot_waiting, _loot_spots, delta, _place_loot)
+
+
+func _count_down(waiting: Dictionary, spots: Array[Dictionary], delta: float, place: Callable) -> void:
+	for id in waiting.keys():
+		waiting[id] -= delta
+		if waiting[id] > 0.0:
+			continue
+		if id >= spots.size():
+			waiting.erase(id)
+		elif _is_free(spots[id]["pos"]):
+			waiting.erase(id)
+			place.call(id)
+
+
+## Nothing grows into the player or into his house.
+func _is_free(pos: Vector3) -> bool:
+	if player.global_position.distance_to(pos) < 6.0:
+		return false
+	for node: Node3D in structures():
+		if node.position.distance_to(pos) < 4.5:
+			return false
+	return true
 
 func _process(delta: float) -> void:
 	_tick_day_night(delta)
+	_grow_back(delta)
+	_autosave -= delta
+	if _autosave <= 0.0:
+		save_game()
 
 
 # --- placing things ---
@@ -121,14 +234,27 @@ func _spawn_landmarks() -> void:
 
 
 func _add_resource(kind: int, pos: Vector3, size: float) -> void:
+	_node_spots.append({
+		"kind": kind, "variant": _rng.randi_range(0, 11), "pos": pos - Vector3(0, 0.05, 0),
+		"turn": _rng.randf() * TAU, "size": size,
+		"wait": float(ResourceNode.definition(kind).get("respawnTimeSeconds", 150)),
+	})
+	var id := _node_spots.size() - 1
+	if not regrowing.has(id):
+		_place_node(id)
+
+
+func _place_node(id: int) -> void:
+	var spot := _node_spots[id]
 	var node: Node3D = RESOURCE_PROTOTYPE.instantiate()
-	node.kind = kind
-	node.variant = _rng.randi_range(0, 11)
-	node.biome = terrain.biome_at(pos.x, pos.z)
-	node.position = pos - Vector3(0, 0.05, 0)
-	node.rotation.y = _rng.randf() * TAU
-	node.scale = Vector3.ONE * size
+	node.kind = spot["kind"]
+	node.variant = spot["variant"]
+	node.biome = terrain.biome_at(spot["pos"].x, spot["pos"].z)
+	node.position = spot["pos"]
+	node.rotation.y = spot["turn"]
+	node.scale = Vector3.ONE * spot["size"]
 	add_child(node)
+	_live_nodes[id] = node
 
 
 func _spawn_resources() -> void:
@@ -166,10 +292,18 @@ func _spawn_crystals() -> void:
 func _spawn_loot() -> void:
 	for item_id in LOOT:
 		for i in LOOT[item_id]:
-			var pickup: Node3D = PICKUP_PROTOTYPE.instantiate()
-			pickup.item_id = item_id
-			pickup.position = (_roadside() if i % 2 == 0 else _spot()) + Vector3(0, 0.1, 0)
-			add_child(pickup)
+			_loot_spots.append({"item": item_id, "pos": (_roadside() if i % 2 == 0 else _spot()) + Vector3(0, 0.1, 0)})
+			var id := _loot_spots.size() - 1
+			if not loot_waiting.has(id):
+				_place_loot(id)
+
+
+func _place_loot(id: int) -> void:
+	var pickup: Node3D = PICKUP_PROTOTYPE.instantiate()
+	pickup.item_id = _loot_spots[id]["item"]
+	pickup.position = _loot_spots[id]["pos"]
+	add_child(pickup)
+	_live_loot[id] = pickup
 
 
 func _near_cabin(pos: Vector3) -> bool:
@@ -222,7 +356,11 @@ func is_night() -> bool:
 
 
 func _tick_day_night(delta: float) -> void:
-	_time_of_day = fmod(_time_of_day + delta / Config.DAY_LENGTH, 1.0)
+	_time_of_day += delta / Config.DAY_LENGTH
+	if _time_of_day >= 1.0:
+		_time_of_day -= 1.0
+		day += 1
+		GameEvents.notify_day(day)
 	var angle := _time_of_day * TAU
 	var elevation := sin(angle)  # >0 day, <0 night
 	var day := smoothstep(-0.12, 0.25, elevation)

@@ -49,6 +49,15 @@ func upgrade() -> bool:
 	GameEvents.show_message("Upgraded to %s." % tier)
 	return true
 
+## Used when a saved game is loaded.
+func set_tier(value: String, saved_health = null) -> void:
+	if not TIER_DATA.has(value):
+		return
+	tier = value
+	_apply_tier()
+	if saved_health != null:
+		health = clampf(float(saved_health), 1.0, max_health)
+
 func _apply_tier() -> void:
 	health = TIER_DATA[tier]["health"]
 	max_health = health

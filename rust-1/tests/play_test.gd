@@ -28,6 +28,9 @@ class ErrorCatcher extends Logger:
 		return out
 
 
+const KEY := "play_test"  # never the player's own save
+const SaveSystem := preload("res://scripts/core/save_system.gd")
+
 var _catcher := ErrorCatcher.new()
 var _failed := 0
 var _passed := 0
@@ -45,7 +48,9 @@ func _initialize() -> void:
 func _run() -> void:
 	await process_frame
 	_inv = root.get_node("Inventory")
+	SaveSystem.erase(KEY)
 	_world = load("res://scenes/world/world.tscn").instantiate()
+	_world.save_key = KEY
 	root.add_child(_world)
 	await _frames(30)
 	_player = _world.get_node("Player")
@@ -63,6 +68,10 @@ func _run() -> void:
 	await _test_enter_cabin()
 	await _test_same_world()
 	await _test_night()
+	await _test_pause()
+	await _test_regrow()
+	await _test_save_and_continue()
+	await _test_menu()
 
 	print("")
 	print("%s — %d passed, %d failed." % ["ALL GREEN" if _failed == 0 else "FAILED", _passed, _failed])
@@ -245,6 +254,7 @@ func _test_enter_cabin() -> void:
 ## Same seed, same world — the save files will depend on it.
 func _test_same_world() -> void:
 	var second: Node = load("res://scenes/world/world.tscn").instantiate()
+	second.save_key = KEY
 	root.add_child(second)
 	var spots := [[], []]
 	for i in 2:
@@ -275,6 +285,92 @@ func _test_stamina() -> void:
 	Input.action_release("move_forward")
 	await _frames(5)
 	_no_errors("sprinting")
+
+
+func _test_pause() -> void:
+	await _press("ui_cancel")
+	_check(paused, "Esc pauses the game")
+	await _press("ui_cancel")
+	_check(not paused, "Esc again resumes it")
+	_no_errors("the pause menu")
+
+
+func _test_regrow() -> void:
+	_player.global_position = _player._spawn_pos
+	var id := 0
+	var tree: Node = _world._live_nodes[id]
+	for i in 5:
+		tree.gather()
+	await _frames(5)
+	_check(_world.regrowing.has(id), "a felled tree is counted as gone")
+	_world.regrowing[id] = 0.01
+	await _frames(5)
+	_check(_world._live_nodes.has(id) and _world._live_nodes[id] != tree, "the tree grows back")
+	_no_errors("growing back")
+
+
+## The whole point: close the game, open it again, everything is there.
+func _test_save_and_continue() -> void:
+	_inv.reset()
+	_inv.grant_backpack()
+	_inv.add("wood", 123)
+	_inv.add("stone_hatchet", 1)
+	for s in _world.structures():
+		s.free()
+	_world.add_structure("Wall", Vector3(8, 5, 8), 0.7, "Stone", 321.0)
+	_world.add_structure("Tent", Vector3(-8, 4, 8), 0.0)
+	_world.add_structure("Bonfire", Vector3(0, 4, 9), 0.0)
+	for i in 5:
+		_world._live_nodes[3].gather()
+	await _frames(3)
+	_world.day = 4
+	_world._time_of_day = 0.42
+	_player.global_position = Vector3(5, 4, -6)
+	_player.rotation.y = 1.2
+	_player.hunger = 44.0
+	_player.thirst = 55.0
+	_check(_world.save_game(), "the game can be saved")
+	_world.free()
+	_inv.reset()
+
+	# Not a preload: the script needs the autoloads, which this file loads before.
+	load("res://scripts/world/world.gd").continue_saved = true
+	_world = load("res://scenes/world/world.tscn").instantiate()
+	_world.save_key = KEY
+	root.add_child(_world)
+	_player = _world.get_node("Player")
+	_hud = _world.get_node("HUD")
+	await _frames(3)
+	_check(_inv.count("wood") == 123 and _inv.count("stone_hatchet") == 1 and _inv.capacity == 30, "the bag is back")
+	_check(_world.day == 4 and absf(_world._time_of_day - 0.42) < 0.01, "the day and the time are back")
+	_check(Vector2(_player.global_position.x - 5, _player.global_position.z + 6).length() < 0.5
+			and absf(_player.rotation.y - 1.2) < 0.01, "the player stands where he was")
+	_check(absf(_player.hunger - 44.0) < 1.0 and absf(_player.thirst - 55.0) < 1.0, "hunger and thirst are back")
+	var kinds := {}
+	for s in _world.structures():
+		kinds[s.get_meta("structure")] = s
+	_check(kinds.size() == 3 and kinds["Wall"].tier == "Stone" and kinds["Wall"].health == 321.0
+			and absf(kinds["Wall"].rotation.y - 0.7) < 0.01, "the wall, tent and bonfire are back")
+	_check(_world.regrowing.has(3) and not _world._live_nodes.has(3), "the felled tree is still gone")
+	_no_errors("saving and loading")
+
+
+func _test_menu() -> void:
+	_world.free()
+	var menu: Node = load("res://scenes/ui/main_menu.tscn").instantiate()
+	menu.save_key = KEY
+	root.add_child(menu)
+	_check(menu.continue_button.visible and "4" in menu.continue_button.text, "the menu offers to continue day 4")
+	menu._on_start_pressed()
+	_check(not SaveSystem.read(KEY).is_empty(), "one press on New Game does not delete the save")
+	menu.free()
+	SaveSystem.erase(KEY)
+	menu = load("res://scenes/ui/main_menu.tscn").instantiate()
+	menu.save_key = KEY
+	root.add_child(menu)
+	_check(not menu.continue_button.visible, "no Continue without a save")
+	menu.free()
+	_no_errors("the menu")
 
 
 func _test_night() -> void:

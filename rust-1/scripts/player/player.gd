@@ -9,9 +9,6 @@ const JUMP_VELOCITY := 6.0
 const MOUSE_SENSITIVITY := 0.0025
 const PITCH_LIMIT := 1.48353  # 85 degrees in radians
 
-const BUILDING_SCENE := preload("res://scenes/world/building.tscn")
-const TENT_SCENE := preload("res://scenes/world/tent.tscn")
-const BONFIRE_SCENE := preload("res://scenes/world/bonfire.tscn")
 const BUILDING_SIZE := 3.0
 const BUILD_RANGE := 12.0
 const BUILD_TARGET_CAMERA_LAYER := 1  # world/terrain layer
@@ -167,9 +164,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_look(event)
 		return
-	if event.is_action_pressed("ui_cancel"):
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		return
 	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		return
@@ -310,6 +304,10 @@ func _push_stats(force := false) -> void:
 		_last_hunger_int = hu
 		GameEvents.notify_player_hunger(hunger, MAX_HUNGER)
 	GameEvents.notify_player_vitals(thirst, stamina, temperature)
+
+## After loading: show the restored values at once.
+func refresh_hud() -> void:
+	_push_stats(true)
 
 func take_damage(amount: float, silent := false) -> void:
 	if amount <= 0.0:
@@ -553,23 +551,7 @@ func _place_blueprint() -> void:
 		return
 	for item in cost:
 		Inventory.consume(item, cost[item])
-	var parent := get_tree().current_scene if get_tree().current_scene else get_tree().root
-	match bp["name"]:
-		"Wall":
-			var building := BUILDING_SCENE.instantiate()
-			building.position = _ghost_target
-			building.rotation.y = _build_turn
-			parent.add_child(building)
-		"Tent":
-			var tent := TENT_SCENE.instantiate()
-			tent.position = _ghost_target
-			tent.rotation.y = _build_turn
-			parent.add_child(tent)
-		"Bonfire":
-			var fire := BONFIRE_SCENE.instantiate()
-			fire.position = _ghost_target
-			fire.rotation.y = _build_turn
-			parent.add_child(fire)
+	get_parent().add_structure(bp["name"], _ghost_target, _build_turn)
 	GameEvents.show_message("%s placed." % bp["name"])
 
 # --- interact / gather ---

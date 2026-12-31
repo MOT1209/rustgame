@@ -12,6 +12,7 @@ func _initialize() -> void:
 	_inv = root.get_node("Inventory")
 	var packed: PackedScene = load("res://scenes/world/world.tscn")
 	_world = packed.instantiate()
+	_world.save_key = "smoke_test"
 	root.add_child(_world)
 	_player = _world.get_node("Player")
 

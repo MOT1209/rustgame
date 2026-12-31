@@ -37,6 +37,7 @@ func _ready() -> void:
 	GameEvents.player_vitals_changed.connect(_on_vitals)
 	GameEvents.build_tier_changed.connect(_on_build_tier)
 	GameEvents.build_mode_changed.connect(func(active: bool) -> void: build_bar.visible = active)
+	GameEvents.day_changed.connect(func(day: int) -> void: $DayLabel.text = "Day %d" % day)
 	build_bar.visible = false
 	_style_panels()
 	GameEvents.inventory_changed.connect(_refresh_counts)
@@ -51,7 +52,7 @@ func _style_panels() -> void:
 	dark.set_content_margin_all(10)
 	$StatsBack.add_theme_stylebox_override("panel", dark)
 	inventory_panel.add_theme_stylebox_override("panel", dark)
-	for label: Label in [message_label, $HintLabel, $Crosshair, counts_label] + slot_labels:
+	for label: Label in [message_label, $HintLabel, $DayLabel, $Crosshair, counts_label] + slot_labels:
 		label.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.08, 0.85))
 		label.add_theme_constant_override("outline_size", 5)
 

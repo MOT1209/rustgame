@@ -5,6 +5,7 @@ signal message_shown(text: String)
 signal player_health_changed(current: float, max: float)
 signal player_hunger_changed(current: float, max: float)
 signal player_vitals_changed(thirst: float, stamina: float, temperature: float)
+signal day_changed(day: int)
 signal build_mode_changed(active: bool)
 signal build_tier_changed(tier: String)
 signal inventory_changed
@@ -14,6 +15,9 @@ func show_message(text: String) -> void:
 
 func notify_build_tier(tier: String) -> void:
 	build_tier_changed.emit(tier)
+
+func notify_day(day: int) -> void:
+	day_changed.emit(day)
 
 func notify_build_mode(active: bool) -> void:
 	build_mode_changed.emit(active)

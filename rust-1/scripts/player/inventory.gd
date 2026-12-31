@@ -113,6 +113,14 @@ func grant_backpack() -> void:
 	GameEvents.notify_inventory_changed()
 
 
+## Fills the bag from a saved game.
+func restore(items: Array, slots: int) -> void:
+	capacity = clampi(slots, BASE_CAPACITY, BACKPACK_CAPACITY)
+	_inv = Storage.from_array(items, Items.registry(), capacity)
+	changed.emit()
+	GameEvents.notify_inventory_changed()
+
+
 func reset() -> void:
 	capacity = BASE_CAPACITY
 	_inv = Storage.new([], Items.registry(), capacity)
