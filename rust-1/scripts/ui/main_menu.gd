@@ -23,17 +23,17 @@ func _ready() -> void:
 	continue_button.pressed.connect(_on_continue_pressed)
 	start_button.pressed.connect(_on_start_pressed)
 	if _has_save:
-		continue_button.text = "CONTINUE — DAY %d" % int(save["world"]["day"])
-		start_button.text = "NEW GAME"
+		continue_button.text = "متابعة — اليوم %d" % int(save["world"]["day"])
+		start_button.text = "لعبة جديدة"
 		continue_button.grab_focus()
 	else:
 		start_button.grab_focus()
 	match SaveSystem.last_read_status:
 		SaveSystem.STATUS_CORRUPT:
-			status.text = "The saved game is damaged and cannot be opened."
+			status.text = "ملف الحفظ تالف ولا يمكن فتحه."
 			_has_save = true  # still ask before it is replaced
 		SaveSystem.STATUS_FUTURE:
-			status.text = "The saved game is from a newer version. Please update the game."
+			status.text = "الحفظ من نسخة أحدث. حدّث اللعبة أولًا."
 			_has_save = true
 
 
@@ -46,8 +46,8 @@ func _on_continue_pressed() -> void:
 func _on_start_pressed() -> void:
 	if _has_save and not _sure:
 		_sure = true
-		start_button.text = "REALLY START OVER?"
-		status.text = "This deletes your saved game."
+		start_button.text = "هل تبدأ من جديد فعلًا؟"
+		status.text = "سيُحذف حفظك الحالي."
 		return
 	SaveSystem.erase(save_key)
 	World.continue_saved = false

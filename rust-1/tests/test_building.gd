@@ -1,0 +1,50 @@
+extends RefCounted
+## The building rules: slots, support, collapse, prices.
+
+const T := preload("res://tests/test_framework.gd")
+const Rules := preload("res://scripts/core/build_rules.gd")
+
+
+static func _put(r: BuildRules, piece: String, cell: Vector2i, level := 0, side := 0) -> bool:
+	var e := Rules.entry(piece, cell, level, side, 1.0)
+	if not r.is_allowed(e):
+		return false
+	r.add(e)
+	return true
+
+
+static func run_all() -> void:
+	T.suite("building rules")
+	var o := Vector2i.ZERO
+	var r := Rules.new()
+	T.ok(not _put(r, "wall", o), "a wall needs a foundation")
+	T.ok(not _put(r, "cupboard", o), "a cupboard needs a foundation")
+	T.ok(_put(r, "foundation", o), "a foundation stands on the ground")
+	T.ok(not _put(r, "foundation", o), "one foundation per cell")
+	T.eq(r.options("wall").size(), 4, "four walls fit around one foundation")
+	T.ok(_put(r, "wall", o, 0, 0), "a wall on the foundation")
+	T.ok(not _put(r, "window", Vector2i(0, 1), 0, 2), "the same edge from the other side is taken")
+	T.eq(r.options("door").size(), 4, "three edges are left, or on top of the wall")
+	T.eq(r.options("floor").size(), 2, "a wall carries a floor on either side")
+	T.ok(not _put(r, "floor", Vector2i(3, 3), 1), "no floor in the air")
+	T.ok(_put(r, "floor", o, 1), "an upper floor on the wall")
+	T.ok(_put(r, "floor", Vector2i(1, 0), 1), "a floor may reach one cell further")
+	T.ok(not _put(r, "floor", Vector2i(2, 0), 1), "but not two")
+	T.ok(not _put(r, "stairs", o), "no stairs under a closed ceiling")
+	T.ok(_put(r, "wall", o, 1, 1), "a wall on the upper floor")
+	T.ok(_put(r, "roof", o, 2), "a roof on the upper wall")
+	T.eq(r.slots.size(), 6, "six pieces stand")
+	r.remove(Rules.entry("wall", o, 0, 0, 1.0)["key"])
+	T.eq(r.collapse().size(), 4, "without the wall everything above falls")
+	T.eq(r.slots.size(), 1, "only the foundation stays")
+	T.ok(_put(r, "stairs", o), "stairs under the open sky")
+	T.ok(not _put(r, "floor", o, 1), "no floor over the stairs")
+	T.ok(is_equal_approx(r.neighbour_base(Vector2i(1, 0)), 1.0), "the next foundation gets the same height")
+	T.ok(is_nan(r.neighbour_base(Vector2i(5, 5))), "far away the height is free")
+
+	T.eq(Rules.next_tier("Twig"), "Wood", "twig becomes wood")
+	T.eq(Rules.next_tier("Armored"), "", "armored is the end")
+	T.eq(Rules.tier_cost("Stone"), {"stone": 300}, "the stone price comes from the shared data")
+	T.eq(Rules.repair_cost("Stone"), {"stone": 30}, "a repair costs a tenth")
+	T.eq(Rules.repair_cost("Twig"), {}, "twig repairs are free")
+	T.eq(Rules.upkeep(["Wood", "Wood", "Stone", "Twig"]), {"wood": 12, "stone": 6}, "the daily upkeep adds up")

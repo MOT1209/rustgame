@@ -38,6 +38,7 @@ var _world: Node
 var _player: Node
 var _hud: Node
 var _inv: Node
+var BuildRules_: Script
 
 
 func _initialize() -> void:
@@ -48,6 +49,7 @@ func _initialize() -> void:
 func _run() -> void:
 	await process_frame
 	_inv = root.get_node("Inventory")
+	BuildRules_ = load("res://scripts/core/build_rules.gd")
 	SaveSystem.erase(KEY)
 	_world = load("res://scenes/world/world.tscn").instantiate()
 	_world.save_key = KEY
@@ -58,10 +60,12 @@ func _run() -> void:
 	_no_errors("the world opens")
 
 	await _test_bag()
-	await _test_build_keys()
+	await _test_crafting()
 	_test_bag_size()
 	_test_food_and_water()
 	await _test_death()
+	await _test_house()
+	await _test_storage()
 	await _test_stamina()
 	await _test_world_edge()
 	await _test_gather_by_hand()
@@ -120,22 +124,191 @@ func _test_bag() -> void:
 	_inv.reset()
 	_inv.add("wood", 7)
 	await _press("inventory")
-	_check(_hud.inventory_panel.visible, "T opens the bag")
-	_check("Wood" in _hud.inventory_label.text and "7" in _hud.inventory_label.text, "the bag lists the wood")
-	await _press("inventory")
-	_check(not _hud.inventory_panel.visible, "T closes the bag again")
-	_no_errors("the bag")
+	_check(_world.menu.mode == "bag" and _player.input_locked, "T opens the bag and stops the player")
+	_check(_has_text(_world.menu, "خشب") and _has_text(_world.menu, "7"), "the bag lists the wood")
+	await _press("ui_cancel")
+	_check(_world.menu.mode == "" and not paused and not _player.input_locked, "Esc closes the bag, not the game")
+	await _press("craft_menu")
+	_check(_world.menu.mode == "craft", "C opens crafting")
+	for tab in _world.menu.TABS:
+		_world.menu._on_tab(tab[0])
+	for id in _world.menu.RECIPES:
+		_world.menu._on_recipe(id)
+	await _press("craft_menu")
+	_check(_world.menu.mode == "", "C closes it again")
+	_no_errors("the bag and crafting")
 
 
-func _test_build_keys() -> void:
+func _has_text(node: Node, text: String) -> bool:
+	if node is Label and text in node.text:
+		return true
+	for child in node.get_children():
+		if _has_text(child, text):
+			return true
+	return false
+
+
+func _test_crafting() -> void:
+	var menu: Node = _world.menu
+	_inv.reset()
+	_inv.add("wood", 250)
+	menu.recipe = "building_plan"
+	menu.amount = 2
+	_check(menu.start_job(), "a craft starts")
+	_check(_inv.count("wood") == 250, "the materials stay until it is ready")
+	menu.job["left"] = 0.01
+	await _frames(3)
+	_check(_inv.count("building_plan") == 1 and _inv.count("wood") == 230, "the first plan is ready")
+	menu.job["left"] = 0.01
+	await _frames(3)
+	_check(_inv.count("building_plan") == 2 and menu.job.is_empty(), "the second one too, then it stops")
+	menu.recipe = "spear"
+	_inv.add("wood", 300)
+	_check(not menu.start_job(), "things without a use cannot be crafted yet")
+	_no_errors("crafting")
+
+
+## Stands in front of something and looks at it.
+func _look_at(from: Vector3, at: Vector3) -> void:
+	_player.global_position = from
+	_player.velocity = Vector3.ZERO
+	await _frames(8)
+	var eyes: Vector3 = _player.camera_pivot.global_position
+	var way := at - eyes
+	_player.rotation.y = atan2(-way.x, -way.z)
+	_player.camera_pivot.rotation.x = atan2(way.y, Vector2(way.x, way.z).length())
+	await _frames(4)
+
+
+## Builds a real house with the plan, by looking and clicking.
+func _test_house() -> void:
+	var b: Node = _player.builder
+	_inv.reset()
 	await _press("build_open")
-	_check(_player.build_mode, "Q opens the build mode")
+	_check(not b.active, "Q needs a building plan")
+	_inv.add("building_plan")
+	_inv.add("hammer")
+	_inv.add("wood", 1000)
+	await _press("build_open")
+	_check(b.active and _hud.build_bar.visible, "Q opens the build bar")
 	await _press("build_slot_2")
-	_check(_player.blueprint_index == 1, "2 selects the tent")
+	_check(b.selected == "wall", "2 selects the wall")
+	var ground: float = _world.terrain.height_at(0, 0)
+	await _look_at(Vector3(0, ground + 0.1, 4.5), Vector3(0, ground, 0))
+	_check(not b.place(), "no wall without a foundation")
 	await _press("build_slot_1")
-	await _press("build_open")
-	_check(not _player.build_mode, "Q closes the build mode")
-	_no_errors("the build keys")
+	_check(b.place(), "a foundation (%s)" % b.reason)
+	_check(_inv.count("wood") == 990, "it costs 10 wood")
+	var base: float = _world.rules.slots["f/0/0"]["base"]
+	await _look_at(Vector3(3, ground + 0.1, 4.5), Vector3(3, ground, 0))
+	_check(b.place() and is_equal_approx(_world.rules.slots["f/1/0"]["base"], base), "a second one at the same height")
+	# Walls around, from the outside.
+	var walls := [["wall", Vector3(0, 0, -5), Vector3(0, 1.4, -1.5)], ["window", Vector3(3, 0, -5), Vector3(3, 1.4, -1.5)],
+			["wall", Vector3(-5, 0, 0), Vector3(-1.5, 1.4, 0)], ["wall", Vector3(8, 0, 0), Vector3(4.5, 1.4, 0)],
+			["wall", Vector3(3, 0, 5), Vector3(3, 1.4, 1.5)], ["door", Vector3(0, 0, 5), Vector3(0, 1.4, 1.5)]]
+	for w in walls:
+		b.select(w[0])
+		await _look_at(w[1] + Vector3(0, base + 0.1, 0), w[2] + Vector3(0, base, 0))
+		_check(b.place(), "%s at %s (%s)" % [w[0], w[2], b.reason])
+	_check(_world.rules.slots.has("w/0/0/0/0") and _world.rules.slots["w/0/0/0/0"]["piece"] == "door", "the doorway is where it was aimed")
+	b.stop()
+
+	# In through the doorway: the foundation is a step, not a wall.
+	await _look_at(Vector3(0, base, 4.2), Vector3(0, base + 1.6, 0))
+	Input.action_press("move_forward")
+	await _frames(45)
+	Input.action_release("move_forward")
+	_check(_player.global_position.z < 1.0 and _player.global_position.y > base - 0.1, "the player walks in %s" % _player.global_position)
+	Input.action_press("move_forward")
+	await _frames(60)
+	Input.action_release("move_forward")
+	_check(_player.global_position.z > -1.5, "the back wall is solid")
+
+	# The door: hang it, close it, it blocks; open it, it does not.
+	_inv.add("wooden_door")
+	await _look_at(Vector3(0.45, base, 4.0), Vector3(0.45, base + 1.2, 1.5))
+	var doorway: Node
+	for piece in _world.pieces():
+		if piece.piece_id() == "door":
+			doorway = piece
+	doorway.interact()
+	_check(doorway.has_door and not _inv.has("wooden_door"), "the crafted door hangs in the doorway")
+	await _look_at(Vector3(0, base, 4.0), Vector3(0, base + 1.2, 1.5))
+	_check(b.target() == doorway and "فتح" in doorway.prompt(), "the crosshair finds the door")
+	Input.action_press("move_forward")
+	await _frames(50)
+	Input.action_release("move_forward")
+	_check(_player.global_position.z > 1.6, "the closed door blocks")
+	await _press("interact")
+	_check(doorway.is_open, "E opens the door")
+
+	# Roof, upgrade, demolish.
+	b.start("roof")
+	b._turn = 0
+	await _look_at(Vector3(0, base + 0.2, 5.5), Vector3(0, base + 4.0, 0))
+	_check(b.place(), "a roof on the walls (%s)" % b.reason)
+	b.stop()
+	_inv.add("wood", 600)
+	await _look_at(Vector3(-5, base, 0), Vector3(-1.5, base + 1.4, 0))
+	var wall: Node = b.target()
+	await _press("upgrade_build")
+	_check(wall != null and wall.tier == "Wood" and wall.health == 250.0, "H upgrades the wall")
+	_check(_hud.upgrade_panel.get_child_count() > 0, "the upgrade panel is shown")
+	wall.health = 100.0
+	var before: int = _inv.count("wood")
+	await _press("upgrade_build")
+	_check(wall.health == 250.0 and _inv.count("wood") == before - 30, "H repairs a damaged wall for a tenth")
+	var count: int = _world.pieces().size()
+	await _press("demolish")
+	_check(_world.pieces().size() == count, "one X only asks")
+	await _press("demolish")
+	await _frames(2)
+	_check(_world.pieces().size() == count - 1, "the second X takes the wall down")
+	_no_errors("the house")
+
+
+func _test_storage() -> void:
+	var base: float = _world.rules.slots["f/1/0"]["base"]
+	var cupboard: Node = _world.add_piece(BuildRules_.entry("cupboard", Vector2i(1, 0), 0, 0, base))
+	_inv.reset()
+	_inv.add("wood", 400)
+	_inv.add("water", 3)
+	_player.global_position = Vector3(3, base + 0.1, 0.8)
+	cupboard.interact()
+	_check(_world.menu.mode == "storage", "E opens the cupboard")
+	_world.menu.put_in("wood")
+	_check(cupboard.storage.count("wood") == 400 and _inv.count("wood") == 0, "a click stores the wood")
+	_world.menu.take_out("wood")
+	_check(_inv.count("wood") == 400, "a click takes it back")
+	_world.menu.put_in("wood")
+	_world.menu.close()
+
+	# Upkeep: paid from the cupboard; without it the house decays.
+	for piece in _world.pieces():
+		piece.set_tier("Wood")
+	var pieces: int = _world.pieces().size()
+	_world._daily_upkeep()
+	_check(cupboard.storage.count("wood") == 400 - 6 * pieces, "the cupboard pays the daily upkeep")
+	var healthy: bool = _world.pieces().all(func(p: Node) -> bool: return p.health == p.max_health)
+	_check(healthy, "a paid house stays healthy")
+	cupboard.storage.items.clear()
+	_world._daily_upkeep()
+	_check(cupboard.health == 200.0, "an empty cupboard lets the house decay (%.0f)" % cupboard.health)
+	for piece in _world.pieces():
+		piece.set_tier("Wood")
+	cupboard.storage.add("stone", 55)
+
+	# Placing a crafted box from the bag.
+	_inv.add("wooden_box")
+	_world.menu.open("bag")
+	_world.menu._on_bag_card("wooden_box")
+	_world.menu.use_picked()
+	await _look_at(Vector3(-8, _world.terrain.height_at(-8, 6) + 0.1, 6), Vector3(-8, _world.terrain.height_at(-8, 3), 3))
+	_check(_player.builder.place() and not _inv.has("wooden_box"), "the box is placed (%s)" % _player.builder.reason)
+	for node in _world.structures():
+		if node.get_meta("structure") == "Box":
+			node.storage.add("cloth", 9)
+	_no_errors("storage and upkeep")
 
 
 func _test_bag_size() -> void:
@@ -315,9 +488,8 @@ func _test_save_and_continue() -> void:
 	_inv.grant_backpack()
 	_inv.add("wood", 123)
 	_inv.add("stone_hatchet", 1)
-	for s in _world.structures():
-		s.free()
-	_world.add_structure("Wall", Vector3(8, 5, 8), 0.7, "Stone", 321.0)
+	var house: int = _world.pieces().size()
+	_world.pieces()[0].set_tier("Stone", 321.0)
 	_world.add_structure("Tent", Vector3(-8, 4, 8), 0.0)
 	_world.add_structure("Bonfire", Vector3(0, 4, 9), 0.0)
 	for i in 5:
@@ -349,8 +521,17 @@ func _test_save_and_continue() -> void:
 	var kinds := {}
 	for s in _world.structures():
 		kinds[s.get_meta("structure")] = s
-	_check(kinds.size() == 3 and kinds["Wall"].tier == "Stone" and kinds["Wall"].health == 321.0
-			and absf(kinds["Wall"].rotation.y - 0.7) < 0.01, "the wall, tent and bonfire are back")
+	_check(kinds.size() == 4 and kinds["Box"].storage.count("cloth") == 9, "tent, bonfire and the filled box are back")
+	_check(_world.pieces().size() == house and _world.rules.slots.size() == house, "all %d pieces of the house are back" % house)
+	var stone := 0
+	var door_open := false
+	var stocked := 0
+	for piece in _world.pieces():
+		stone += int(piece.tier == "Stone" and piece.health == 321.0)
+		door_open = door_open or (piece.has_door and piece.is_open)
+		if piece.storage:
+			stocked = piece.storage.count("stone")
+	_check(stone == 1 and door_open and stocked == 55, "with tier, health, open door and cupboard")
 	_check(_world.regrowing.has(3) and not _world._live_nodes.has(3), "the felled tree is still gone")
 	_no_errors("saving and loading")
 

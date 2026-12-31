@@ -22,12 +22,12 @@ func _ready() -> void:
 	box.add_theme_constant_override("separation", 14)
 	center.add_child(box)
 	var title := Label.new()
-	title.text = "PAUSED"
+	title.text = "إيقاف مؤقت"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 40)
 	box.add_child(title)
-	_resume = _button(box, "RESUME", close)
-	_button(box, "SAVE AND QUIT TO MENU", _on_quit)
+	_resume = _button(box, "متابعة", close)
+	_button(box, "حفظ وخروج إلى القائمة", _on_quit)
 	_status = Label.new()
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_status)
@@ -68,7 +68,7 @@ func close() -> void:
 
 func _on_quit() -> void:
 	if not get_parent().save_game():
-		_status.text = "The game could not be saved. You are still in the game."
+		_status.text = "تعذّر الحفظ. ما زلت داخل اللعبة."
 		return
 	get_tree().paused = false
 	get_tree().change_scene_to_file(MENU_SCENE)

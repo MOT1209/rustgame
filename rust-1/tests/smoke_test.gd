@@ -54,18 +54,16 @@ func _phase_gather() -> void:
 
 func _phase_upgrade() -> void:
 	_inv.reset()
-	_inv.add("wood", 30)
-	_inv.add("stone", 30)
-	var b = load("res://scenes/world/building.tscn").instantiate()
-	_world.add_child(b)
-	_check(b.tier == "Twig", "new building is Twig")
-	var ok: bool = b.upgrade()
-	_check(ok and b.tier == "Wood", "upgrade Twig->Wood with cost")
-	_check(_inv.count("wood") == 10, "upgrade consumed 20 wood (have %d)" % _inv.count("wood"))
-	_inv.reset()
-	var ok2: bool = b.upgrade()
-	_check(not ok2 and b.tier == "Wood", "upgrade blocked without resources")
-	b.queue_free()
+	_inv.add("wood", 320)
+	_inv.add("hammer")
+	var rules = load("res://scripts/core/build_rules.gd")
+	var piece = _world.add_piece(rules.entry("foundation", Vector2i(2, 2), 0, 0, 3.0))
+	_check(piece.tier == "Twig", "a new piece is Twig")
+	_player.builder._target = piece
+	_check(_player.builder.upgrade() and piece.tier == "Wood", "upgrade Twig->Wood with cost")
+	_check(_inv.count("wood") == 20, "upgrade consumed 300 wood (have %d)" % _inv.count("wood"))
+	_check(not _player.builder.upgrade() and piece.tier == "Wood", "upgrade blocked without resources")
+	_world.remove_piece(piece)
 
 func _phase_pickup_teleport() -> void:
 	var pickup = _find_pickup()
@@ -98,10 +96,10 @@ func _phase_consumables() -> void:
 func _phase_build_costs() -> void:
 	_inv.reset()
 	_inv.add("wood", 9)
-	_check(not _player._can_afford({"wood": 10}), "cannot afford wall with 9 wood")
+	_check(not _player.can_afford({"wood": 10}), "cannot afford wall with 9 wood")
 	_inv.add("wood", 5)
-	_check(_player._can_afford({"wood": 10}), "can afford wall with 14 wood")
-	_check(_player._can_afford({"wood": 30, "stone": 10}) == false, "bonfire needs stone too")
+	_check(_player.can_afford({"wood": 10}), "can afford wall with 14 wood")
+	_check(_player.can_afford({"wood": 30, "stone": 10}) == false, "bonfire needs stone too")
 
 func _find_resource():
 	for child in _world.get_children():
