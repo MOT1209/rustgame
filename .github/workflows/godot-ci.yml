@@ -44,6 +44,12 @@ jobs:
       - name: Run the test suite
         run: godot --headless --path rust-1 --script res://tests/run_tests.gd
 
+      - name: Run the smoke test
+        run: godot --headless --path rust-1 --script res://tests/smoke_test.gd
+
+      - name: Play the real scene (keys, bag, death, night)
+        run: godot --headless --path rust-1 --script res://tests/play_test.gd
+
   seed-data-in-sync:
     name: the seed data is identical in both ports
     runs-on: ubuntu-latest

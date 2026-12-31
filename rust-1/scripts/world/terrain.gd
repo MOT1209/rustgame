@@ -1,96 +1,214 @@
 extends Node3D
-## Procedural terrain (Phase 3). Generates a heightmap via FastNoiseLite FBM,
-## matching the web version's terrain feel but in Godot.
+## The island: beach, grassland, mountains, snow, swamp and dry land, with a
+## ring road. The same seed always gives the same island.
 
-@export var size := 200.0
-@export var segments := 64
-@export var height_scale := 4.0
-@export var noise_scale := 0.06
-@export var octaves := 4
+const TERRAIN_SHADER := preload("res://shaders/terrain.gdshader")
+const WATER_SHADER := preload("res://shaders/water.gdshader")
+
+const SIZE := 360.0
+const SEGMENTS := 160
+const ISLAND_RADIUS := 134.0
+const SEA_FLOOR := -6.0
+const ROAD_RADIUS := 68.0
+const ROAD_WOBBLE := 6.0
+const ROAD_HEIGHT := 2.6
+
+const SNOW_CENTER := Vector2(-66, -70)
+const SWAMP_CENTER := Vector2(-72, 52)
+const DRY_CENTER := Vector2(82, -56)
+
+const GRASS := Color(0.41, 0.55, 0.25)
+const SNOW := Color(0.80, 0.86, 0.93)
+const SWAMP := Color(0.37, 0.43, 0.25)
+const DRY := Color(0.72, 0.53, 0.31)
+
+## Places that need level ground: centre -> radius.
+const CLEARINGS := {
+	Vector2(0, 0): 13.0,
+	Vector2(50, 20): 13.0,
+	Vector2(-30, 44): 9.0,
+	Vector2(38, -40): 9.0,
+	Vector2(-40, -26): 9.0,
+}
+
 @export var seed_value := 1337
 
-var noise := FastNoiseLite.new()
-var terrain_mesh: ArrayMesh
-var terrain_shape: ConcavePolygonShape3D
+var water_material: ShaderMaterial
+
+var _noise := FastNoiseLite.new()
+var _heights := PackedFloat32Array()
+
 
 func _ready() -> void:
-	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	noise.fractal_type = FastNoiseLite.FRACTAL_FBM
-	noise.fractal_octaves = octaves
-	noise.frequency = noise_scale
-	noise.seed = seed_value
-	_generate()
+	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	_noise.fractal_octaves = 3
+	_noise.frequency = 0.011
+	_noise.seed = seed_value
+	_build_ground()
+	_build_water()
 
-func _generate() -> void:
-	var half := size * 0.5
-	var step := size / segments
 
-	var surface_tool := SurfaceTool.new()
-	surface_tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+# --- the shape ---
 
-	for z in segments + 1:
-		for x in segments + 1:
-			var px := -half + x * step
-			var pz := -half + z * step
-			surface_tool.add_vertex(Vector3(px, _height_at(px, pz), pz))
+static func road_offset(x: float, z: float) -> float:
+	return Vector2(x, z).length() - (ROAD_RADIUS + ROAD_WOBBLE * sin(atan2(z, x) * 3.0))
 
-	for z in segments:
-		for x in segments:
-			var i := z * (segments + 1) + x
-			surface_tool.add_index(i + (segments + 1))
-			surface_tool.add_index(i)
-			surface_tool.add_index(i + 1)
-			surface_tool.add_index(i + (segments + 1))
-			surface_tool.add_index(i + 1)
-			surface_tool.add_index(i + (segments + 1) + 1)
 
-	surface_tool.generate_normals()
-	terrain_mesh = surface_tool.commit()
-	terrain_mesh.surface_set_material(0, _build_material())
+static func _weight(x: float, z: float, center: Vector2, radius: float) -> float:
+	return 1.0 - smoothstep(radius * 0.55, radius, Vector2(x, z).distance_to(center))
 
-	var mesh_instance := MeshInstance3D.new()
-	mesh_instance.name = "TerrainMesh"
-	mesh_instance.mesh = terrain_mesh
-	add_child(mesh_instance)
 
-	terrain_shape = ConcavePolygonShape3D.new()
-	var faces := PackedVector3Array()
-	for z in segments:
-		for x in segments:
-			var i := z * (segments + 1) + x
-			var a := -half + (x) * step
-			var b := -half + (z) * step
-			var c := -half + (x + 1) * step
-			var d := -half + (z + 1) * step
-			var v00 := Vector3(a, _height_at(a, b), b)
-			var v10 := Vector3(c, _height_at(c, b), b)
-			var v11 := Vector3(c, _height_at(c, d), d)
-			var v01 := Vector3(a, _height_at(a, d), d)
-			faces.push_back(v00)
-			faces.push_back(v10)
-			faces.push_back(v11)
-			faces.push_back(v00)
-			faces.push_back(v11)
-			faces.push_back(v01)
-	terrain_shape.set_faces(faces)
+## "snow", "swamp", "dry" or "grass".
+func biome_at(x: float, z: float) -> String:
+	if _weight(x, z, SNOW_CENTER, 62.0) > 0.5:
+		return "snow"
+	if _weight(x, z, SWAMP_CENTER, 46.0) > 0.5:
+		return "swamp"
+	if _weight(x, z, DRY_CENTER, 56.0) > 0.5:
+		return "dry"
+	return "grass"
+
+
+func _raw_height(x: float, z: float) -> float:
+	var wide := _noise.get_noise_2d(x, z)
+	var inland := 1.0 - Vector2(x, z).length() / ISLAND_RADIUS + wide * 0.22
+	var h := lerpf(SEA_FLOOR, 1.6, smoothstep(-0.22, 0.10, inland))
+	var land := smoothstep(0.06, 0.30, inland)
+	h += land * (1.4 + 3.2 * absf(_noise.get_noise_2d(x * 2.0 + 300.0, z * 2.0)))
+	# Mountains.
+	var ridge := 1.0 - absf(_noise.get_noise_2d(x * 1.7 - 500.0, z * 1.7)) * 1.6
+	h += 30.0 * pow(_weight(x, z, SNOW_CENTER, 52.0), 1.4) * maxf(ridge, 0.0) * land
+	h += 11.0 * _weight(x, z, DRY_CENTER, 34.0) * maxf(ridge, 0.0) * land
+	# The swamp lies at sea level and is full of ponds.
+	var pond := 0.7 + 3.4 * _noise.get_noise_2d(x * 4.0, z * 4.0 + 900.0)
+	return lerpf(h, minf(h, pond), _weight(x, z, SWAMP_CENTER, 46.0) * land)
+
+
+func _shape(x: float, z: float) -> float:
+	var h := _raw_height(x, z)
+	h = lerpf(ROAD_HEIGHT, h, smoothstep(4.5, 13.0, absf(road_offset(x, z))))
+	for center: Vector2 in CLEARINGS:
+		var radius: float = CLEARINGS[center]
+		var d := Vector2(x, z).distance_to(center)
+		if d < radius * 1.8:
+			h = lerpf(ROAD_HEIGHT, h, smoothstep(radius, radius * 1.8, d))
+	return h
+
+
+func _grid(ix: int, iz: int) -> float:
+	return _heights[clampi(iz, 0, SEGMENTS) * (SEGMENTS + 1) + clampi(ix, 0, SEGMENTS)]
+
+
+## The height of the ground mesh itself, so nothing floats or sinks.
+func height_at(x: float, z: float) -> float:
+	var gx := (x / SIZE + 0.5) * SEGMENTS
+	var gz := (z / SIZE + 0.5) * SEGMENTS
+	var ix := floori(gx)
+	var iz := floori(gz)
+	var fx := gx - ix
+	var fz := gz - iz
+	var h01 := _grid(ix, iz + 1)
+	var h10 := _grid(ix + 1, iz)
+	if fx + fz <= 1.0:
+		var h00 := _grid(ix, iz)
+		return h00 + (h10 - h00) * fx + (h01 - h00) * fz
+	var h11 := _grid(ix + 1, iz + 1)
+	return h11 + (h01 - h11) * (1.0 - fx) + (h10 - h11) * (1.0 - fz)
+
+
+func slope_at(x: float, z: float) -> float:
+	var dx := height_at(x + 1.0, z) - height_at(x - 1.0, z)
+	var dz := height_at(x, z + 1.0) - height_at(x, z - 1.0)
+	return Vector2(dx, dz).length() * 0.5
+
+
+func color_at(x: float, z: float, h: float) -> Color:
+	var c := GRASS
+	c = c.lerp(DRY, _weight(x, z, DRY_CENTER, 56.0))
+	c = c.lerp(SWAMP, _weight(x, z, SWAMP_CENTER, 50.0))
+	return c.lerp(SNOW, maxf(_weight(x, z, SNOW_CENTER, 62.0), smoothstep(13.0, 17.0, h)))
+
+
+# --- the meshes ---
+
+func _build_ground() -> void:
+	var step := SIZE / SEGMENTS
+	var row := SEGMENTS + 1
+	var verts := PackedVector3Array()
+	var colors := PackedColorArray()
+	for iz in row:
+		for ix in row:
+			var x := -SIZE * 0.5 + ix * step
+			var z := -SIZE * 0.5 + iz * step
+			var h := _shape(x, z)
+			_heights.append(h)
+			verts.append(Vector3(x, h, z))
+			var ground_color := color_at(x, z, h)
+			# The alpha tells the shader where the shore is sand, not mud.
+			ground_color.a = 1.0 - _weight(x, z, SWAMP_CENTER, 50.0)
+			colors.append(ground_color)
+	var normals := PackedVector3Array()
+	for iz in row:
+		for ix in row:
+			normals.append(Vector3(_grid(ix - 1, iz) - _grid(ix + 1, iz), step * 2.0,
+					_grid(ix, iz - 1) - _grid(ix, iz + 1)).normalized())
+	var indices := PackedInt32Array()
+	for iz in SEGMENTS:
+		for ix in SEGMENTS:
+			var i := iz * row + ix
+			indices.append_array([i + row, i, i + 1, i + row, i + 1, i + row + 1])
+
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mat := ShaderMaterial.new()
+	mat.shader = TERRAIN_SHADER
+	mat.set_shader_parameter("road_radius", ROAD_RADIUS)
+	mat.set_shader_parameter("road_wobble", ROAD_WOBBLE)
+	mesh.surface_set_material(0, mat)
+
+	var ground := MeshInstance3D.new()
+	ground.name = "TerrainMesh"
+	ground.mesh = mesh
+	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ground)
 
 	var body := StaticBody3D.new()
 	body.name = "TerrainBody"
 	body.collision_layer = 1
 	body.collision_mask = 1
 	var collision := CollisionShape3D.new()
-	collision.shape = terrain_shape
+	collision.shape = mesh.create_trimesh_shape()
 	body.add_child(collision)
 	add_child(body)
 
-func _height_at(x: float, z: float) -> float:
-	return noise.get_noise_2d(x, z) * height_scale
 
-func _build_material() -> StandardMaterial3D:
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.36, 0.44, 0.28, 1)
-	mat.roughness = 1.0
-	return mat
+func _build_water() -> void:
+	var low := SEA_FLOOR
+	var high := 4.0
+	var image := Image.create(SEGMENTS + 1, SEGMENTS + 1, false, Image.FORMAT_RH)
+	for iz in SEGMENTS + 1:
+		for ix in SEGMENTS + 1:
+			var v := clampf(inverse_lerp(low, high, _grid(ix, iz)), 0.0, 1.0)
+			image.set_pixel(ix, iz, Color(v, v, v))
+	water_material = ShaderMaterial.new()
+	water_material.shader = WATER_SHADER
+	water_material.set_shader_parameter("height_map", ImageTexture.create_from_image(image))
+	water_material.set_shader_parameter("map_size", SIZE)
+	water_material.set_shader_parameter("map_low", low)
+	water_material.set_shader_parameter("map_high", high)
 
-func height_at(x: float, z: float) -> float:
-	return _height_at(x, z)
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(1600, 1600)
+	plane.material = water_material
+	var water := MeshInstance3D.new()
+	water.name = "Water"
+	water.mesh = plane
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(water)

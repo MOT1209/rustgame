@@ -1,96 +1,385 @@
 extends Node3D
-## World root (Phases 1-7).
-## Spawns structures, resources and loot; runs the day/night cycle.
+## World root: fills the island with trees, stones, houses and loot, and runs
+## the day/night cycle. Everything is placed from `world_seed`, so the same
+## seed always gives the same world.
 
-const BUILDING_PROTOTYPE := preload("res://scenes/world/building.tscn")
 const RESOURCE_PROTOTYPE := preload("res://scenes/world/resource_node.tscn")
 const PICKUP_PROTOTYPE := preload("res://scenes/world/pickup.tscn")
-const BUILDING_HALF := 1.5
-const SPREAD := 45.0
-const TREE_COUNT := 24
-const ROCK_COUNT := 16
+const GRASS_SHADER := preload("res://shaders/grass.gdshader")
+const ResourceNode := preload("res://scripts/world/resource_node.gd")
+const WorldSave := preload("res://scripts/world/world_save.gd")
+const PauseMenu := preload("res://scripts/ui/pause_menu.gd")
+const Terrain := preload("res://scripts/world/terrain.gd")
+const Config := preload("res://scripts/core/config.gd")
+
+const LAND_RADIUS := 118.0
+const TREE_COUNT := 210
+const ROCK_COUNT := 46
+const ORE_COUNT := 14  # of each ore
+const BARREL_COUNT := 26
+const CRYSTAL_COUNT := 7
+const GRASS_COUNT := 9000
+
+const CABINS := [
+	[Vector2(-30, 44), 2.5], [Vector2(38, -40), -0.75], [Vector2(-40, -26), 1.0],
+]
+const STATION := Vector2(53, 21)
 
 # Loot scatter: item id -> count
 const LOOT := {
-	"food": 6,
-	"water": 5,
-	"bandage": 4,
-	"medkit": 2,
-	"backpack": 1,
+	"food": 14,
+	"water": 14,
+	"bandage": 8,
+	"medkit": 4,
+	"backpack": 2,
 }
 
-const DAY_LENGTH := 300.0  # seconds per full day
+const LOOT_RESPAWN := 600.0  # seconds
+const STRUCTURES := {
+	"Wall": preload("res://scenes/world/building.tscn"),
+	"Tent": preload("res://scenes/world/tent.tscn"),
+	"Bonfire": preload("res://scenes/world/bonfire.tscn"),
+}
 
-var _time_of_day := 0.3  # 0..1, start in the morning
+## Set by the main menu: load the saved game instead of starting a new one.
+static var continue_saved := false
+
+@export var world_seed := 2027
+## Tests point this at their own file.
+@export var save_key := Config.SAVE_KEY
+
+var day := 1
+## Harvested nodes and collected loot: number -> seconds until it is back.
+var regrowing: Dictionary = {}
+var loot_waiting: Dictionary = {}
+
+var _node_spots: Array[Dictionary] = []
+var _loot_spots: Array[Dictionary] = []
+var _live_nodes: Dictionary = {}
+var _live_loot: Dictionary = {}
+var _autosave := Config.AUTOSAVE_INTERVAL
+
+## 0..1 (0.25 = noon, 0.5 = sunset). The day length and the start time are
+## shared with the JS game.
+var _time_of_day := Config.DAY_START_TIME / Config.DAY_LENGTH
+var _rng := RandomNumberGenerator.new()
+var _sky: ShaderMaterial
 
 @onready var sun: DirectionalLight3D = $Sun
 @onready var world_env: WorldEnvironment = $WorldEnvironment
 @onready var player: Node3D = $Player
+@onready var terrain: Terrain = $Terrain
+
 
 func _ready() -> void:
-	_spawn_placeholder_structures()
+	var saved := SaveSystem.read(save_key) if continue_saved else {}
+	continue_saved = false
+	Inventory.reset()
+	if not saved.is_empty():
+		WorldSave.prepare(self, saved)
+	_rng.seed = world_seed
+	_sky = world_env.environment.sky.sky_material
+	player.place_at(Vector3(0, terrain.height_at(0, 0) + 0.2, 0))
+	_spawn_landmarks()
 	_spawn_resources()
+	_spawn_crystals()
 	_spawn_loot()
-	GameEvents.show_message("Survive! Gather wood (E on trees), build (Q), heal (B).")
+	_spawn_grass()
+	add_child(PauseMenu.new())
+	if saved.is_empty():
+		GameEvents.show_message("Survive! Hit trees and stones, build (Q), heal (B).")
+	else:
+		WorldSave.restore(self, saved)
+		GameEvents.show_message("Welcome back! Day %d." % day)
+	_tick_day_night(0.0)
+	GameEvents.notify_day(day)
+
+
+# --- saving ---
+
+func save_game() -> bool:
+	_autosave = Config.AUTOSAVE_INTERVAL
+	var ok := SaveSystem.write(WorldSave.capture(self), save_key)
+	if not ok:
+		GameEvents.show_message("Saving failed!")
+	return ok
+
+
+## Closing the window, or leaving the app on a phone.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:
+		if is_node_ready():
+			save_game()
+
+
+# --- things the player builds ---
+
+func add_structure(kind: String, pos: Vector3, turn: float, tier = null, health = null) -> Node3D:
+	if not STRUCTURES.has(kind):
+		return null
+	var node: Node3D = STRUCTURES[kind].instantiate()
+	node.set_meta("structure", kind)
+	node.position = pos
+	node.rotation.y = turn
+	add_child(node)
+	if tier is String and node.has_method("set_tier"):
+		node.set_tier(tier, health)
+	return node
+
+
+func structures() -> Array:
+	return get_children().filter(func(n: Node) -> bool:
+		return n.has_meta("structure") and not n.is_queued_for_deletion())
+
+
+# --- growing back ---
+
+func _grow_back(delta: float) -> void:
+	for id in _live_nodes.keys():
+		if not is_instance_valid(_live_nodes[id]) or _live_nodes[id].hits_left <= 0:
+			_live_nodes.erase(id)
+			regrowing[id] = _node_spots[id]["wait"]
+	for id in _live_loot.keys():
+		if not is_instance_valid(_live_loot[id]) or _live_loot[id].is_queued_for_deletion():
+			_live_loot.erase(id)
+			loot_waiting[id] = LOOT_RESPAWN
+	_count_down(regrowing, _node_spots, delta, _place_node)
+	_count_down(loot_waiting, _loot_spots, delta, _place_loot)
+
+
+func _count_down(waiting: Dictionary, spots: Array[Dictionary], delta: float, place: Callable) -> void:
+	for id in waiting.keys():
+		waiting[id] -= delta
+		if waiting[id] > 0.0:
+			continue
+		if id >= spots.size():
+			waiting.erase(id)
+		elif _is_free(spots[id]["pos"]):
+			waiting.erase(id)
+			place.call(id)
+
+
+## Nothing grows into the player or into his house.
+func _is_free(pos: Vector3) -> bool:
+	if player.global_position.distance_to(pos) < 6.0:
+		return false
+	for node: Node3D in structures():
+		if node.position.distance_to(pos) < 4.5:
+			return false
+	return true
 
 func _process(delta: float) -> void:
 	_tick_day_night(delta)
+	_grow_back(delta)
+	_autosave -= delta
+	if _autosave <= 0.0:
+		save_game()
 
-func _ground_pos(rng: RandomNumberGenerator, min_dist := 6.0) -> Vector3:
-	var terrain: Node = get_node_or_null("Terrain")
-	for attempt in 20:
-		var pos := Vector3(rng.randf_range(-SPREAD, SPREAD), 0.0, rng.randf_range(-SPREAD, SPREAD))
-		if Vector2(pos.x, pos.z).length() < min_dist:
+
+# --- placing things ---
+
+## A free spot on dry land. `slope` is the steepest ground allowed.
+func _spot(slope := 0.45, margin := 3.0, reach := LAND_RADIUS) -> Vector3:
+	for attempt in 60:
+		var a := _rng.randf() * TAU
+		var r := sqrt(_rng.randf()) * reach
+		var x := cos(a) * r
+		var z := sin(a) * r
+		var y := terrain.height_at(x, z)
+		if y < 1.5 and terrain.biome_at(x, z) != "swamp" or y < 0.35:
 			continue
-		if terrain and terrain.has_method("height_at"):
-			pos.y = terrain.height_at(pos.x, pos.z)
-		return pos
-	return Vector3(min_dist, 0.0, min_dist)
+		if absf(Terrain.road_offset(x, z)) < 4.5 + margin or terrain.slope_at(x, z) > slope:
+			continue
+		if not _in_clearing(x, z, margin):
+			return Vector3(x, y, z)
+	return Vector3(12, terrain.height_at(12, 0), 0)
 
-func _spawn_placeholder_structures() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
-	for i in 8:
-		var building := BUILDING_PROTOTYPE.instantiate()
-		building.position = _ground_pos(rng, 10.0) + Vector3(0, BUILDING_HALF, 0)
-		add_child(building)
+
+func _in_clearing(x: float, z: float, margin: float) -> bool:
+	for center: Vector2 in Terrain.CLEARINGS:
+		if Vector2(x, z).distance_to(center) < Terrain.CLEARINGS[center] * 0.75 + margin:
+			return true
+	return false
+
+
+## A spot beside the ring road.
+func _roadside() -> Vector3:
+	var a := _rng.randf() * TAU
+	var side := 5.2 if _rng.randf() < 0.5 else -5.2
+	var r := Terrain.ROAD_RADIUS + Terrain.ROAD_WOBBLE * sin(a * 3.0) + side
+	var x := cos(a) * r
+	var z := sin(a) * r
+	return Vector3(x, terrain.height_at(x, z), z)
+
+
+func _add_solid(mesh: Mesh, pos: Vector3, turn: float, node_name: String) -> void:
+	var body := StaticBody3D.new()
+	body.name = node_name
+	body.position = pos
+	body.rotation.y = turn
+	body.add_child(GameModels.show(mesh, 0.03))
+	var shape := CollisionShape3D.new()
+	shape.shape = mesh.create_trimesh_shape()
+	body.add_child(shape)
+	add_child(body)
+
+
+func _spawn_landmarks() -> void:
+	for entry in CABINS:
+		var at: Vector2 = entry[0]
+		_add_solid(GameModels.cabin(), Vector3(at.x, terrain.height_at(at.x, at.y) + 0.1, at.y), entry[1], "Cabin")
+	# The station faces the road.
+	_add_solid(GameModels.petrol_station(),
+			Vector3(STATION.x, terrain.height_at(STATION.x, STATION.y), STATION.y), 1.19, "PetrolStation")
+
+
+func _add_resource(kind: int, pos: Vector3, size: float) -> void:
+	_node_spots.append({
+		"kind": kind, "variant": _rng.randi_range(0, 11), "pos": pos - Vector3(0, 0.05, 0),
+		"turn": _rng.randf() * TAU, "size": size,
+		"wait": float(ResourceNode.definition(kind).get("respawnTimeSeconds", 150)),
+	})
+	var id := _node_spots.size() - 1
+	if not regrowing.has(id):
+		_place_node(id)
+
+
+func _place_node(id: int) -> void:
+	var spot := _node_spots[id]
+	var node: Node3D = RESOURCE_PROTOTYPE.instantiate()
+	node.kind = spot["kind"]
+	node.variant = spot["variant"]
+	node.biome = terrain.biome_at(spot["pos"].x, spot["pos"].z)
+	node.position = spot["pos"]
+	node.rotation.y = spot["turn"]
+	node.scale = Vector3.ONE * spot["size"]
+	add_child(node)
+	_live_nodes[id] = node
+
 
 func _spawn_resources() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
 	for i in TREE_COUNT:
-		var node: Node3D = RESOURCE_PROTOTYPE.instantiate()
-		node.kind = 0
-		node.position = _ground_pos(rng)
-		add_child(node)
+		_add_resource(ResourceNode.Kind.TREE, _spot(), _rng.randf_range(0.85, 1.35))
 	for i in ROCK_COUNT:
-		var node: Node3D = RESOURCE_PROTOTYPE.instantiate()
-		node.kind = 1
-		node.position = _ground_pos(rng)
-		add_child(node)
+		_add_resource(ResourceNode.Kind.ROCK, _spot(0.7, 1.5), _rng.randf_range(0.7, 1.35))
+	for i in ORE_COUNT:
+		_add_resource(ResourceNode.Kind.IRON, _spot(0.7, 1.5), _rng.randf_range(0.8, 1.1))
+		_add_resource(ResourceNode.Kind.SULFUR, _spot(0.7, 1.5), _rng.randf_range(0.8, 1.1))
+	for i in BARREL_COUNT:
+		_add_resource(ResourceNode.Kind.BARREL, _roadside(), 1.0)
+
+
+## Fallen stars: glowing violet crystals in a ring of burnt stones.
+func _spawn_crystals() -> void:
+	for i in CRYSTAL_COUNT:
+		var holder := Node3D.new()
+		holder.name = "Crystal"
+		holder.position = _spot(0.35, 4.0)
+		var gem := MeshInstance3D.new()
+		gem.mesh = GameModels.crystal()
+		gem.material_override = MeshBuilder.material(0.02, Color(0.55, 0.20, 0.95), 0.55)
+		holder.add_child(gem)
+		holder.add_child(GameModels.show(GameModels.crater_stones(), 0.02))
+		var light := OmniLight3D.new()
+		light.position.y = 1.2
+		light.light_color = Color(0.70, 0.35, 1.0)
+		light.light_energy = 1.0
+		light.omni_range = 7.0
+		holder.add_child(light)
+		add_child(holder)
+
 
 func _spawn_loot() -> void:
-	var rng := RandomNumberGenerator.new()
-	rng.randomize()
 	for item_id in LOOT:
 		for i in LOOT[item_id]:
-			var pickup: Node3D = PICKUP_PROTOTYPE.instantiate()
-			pickup.item_id = item_id
-			pickup.position = _ground_pos(rng) + Vector3(0, 0.1, 0)
-			add_child(pickup)
+			_loot_spots.append({"item": item_id, "pos": (_roadside() if i % 2 == 0 else _spot()) + Vector3(0, 0.1, 0)})
+			var id := _loot_spots.size() - 1
+			if not loot_waiting.has(id):
+				_place_loot(id)
+
+
+func _place_loot(id: int) -> void:
+	var pickup: Node3D = PICKUP_PROTOTYPE.instantiate()
+	pickup.item_id = _loot_spots[id]["item"]
+	pickup.position = _loot_spots[id]["pos"]
+	add_child(pickup)
+	_live_loot[id] = pickup
+
+
+func _near_cabin(pos: Vector3) -> bool:
+	for entry in CABINS:
+		if Vector2(pos.x, pos.z).distance_to(entry[0]) < 4.6:
+			return true
+	return false
+
+
+## Grass is split into tiles, so the tiles behind the camera are not drawn.
+func _spawn_grass() -> void:
+	var material := ShaderMaterial.new()
+	material.shader = GRASS_SHADER
+	var tiles: Dictionary = {}
+	for i in GRASS_COUNT:
+		var a := _rng.randf() * TAU
+		var r := sqrt(_rng.randf()) * LAND_RADIUS
+		var pos := Vector3(cos(a) * r, 0, sin(a) * r)
+		pos.y = terrain.height_at(pos.x, pos.z)
+		if pos.y < 1.7 or pos.y > 11.0 or absf(Terrain.road_offset(pos.x, pos.z)) < 4.6 \
+				or Vector2(pos.x, pos.z).distance_to(STATION) < 12.5 or _near_cabin(pos) \
+				or terrain.slope_at(pos.x, pos.z) > 0.6 or terrain.biome_at(pos.x, pos.z) == "snow":
+			continue
+		var key := Vector2i(floori(pos.x / 40.0), floori(pos.z / 40.0))
+		if not tiles.has(key):
+			tiles[key] = []
+		tiles[key].append(Transform3D(Basis(Vector3.UP, _rng.randf() * TAU).scaled(Vector3.ONE * _rng.randf_range(0.8, 1.7)), pos))
+	for key: Vector2i in tiles:
+		var mid := Vector2(key) * 40.0 + Vector2(20, 20)
+		var multi := MultiMesh.new()
+		multi.transform_format = MultiMesh.TRANSFORM_3D
+		multi.mesh = GameModels.tuft(terrain.color_at(mid.x, mid.y, 3.0))
+		multi.instance_count = tiles[key].size()
+		for i in tiles[key].size():
+			multi.set_instance_transform(i, tiles[key][i])
+		var node := MultiMeshInstance3D.new()
+		node.name = "Grass"
+		node.multimesh = multi
+		node.material_override = material
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.visibility_range_end = 95.0
+		add_child(node)
+
+
+# --- day and night ---
+
+## The cold part of the night — the same window as DayNight.isNight in the JS game.
+func is_night() -> bool:
+	return _time_of_day > 0.5 and _time_of_day < 0.9
+
 
 func _tick_day_night(delta: float) -> void:
-	_time_of_day = fmod(_time_of_day + delta / DAY_LENGTH, 1.0)
+	_time_of_day += delta / Config.DAY_LENGTH
+	if _time_of_day >= 1.0:
+		_time_of_day -= 1.0
+		day += 1
+		GameEvents.notify_day(day)
 	var angle := _time_of_day * TAU
 	var elevation := sin(angle)  # >0 day, <0 night
-	# Rotate sun around the world
-	sun.rotation = Vector3(-angle + PI * 0.5, PI * 0.25, 0)
-	var day_factor := clampf(elevation * 2.0 + 0.25, 0.0, 1.0)
-	sun.light_energy = lerpf(0.05, 1.2, day_factor)
+	var day := smoothstep(-0.12, 0.25, elevation)
+	var dusk := clampf(1.0 - absf(elevation - 0.06) / 0.24, 0.0, 1.0)
+	# By night the same light is the moon, on the far side of the sky.
+	var arc := -angle if elevation >= 0.0 else -angle + PI
+	sun.rotation = Vector3(arc, PI * 0.22, 0)  # sunrise 0, noon straight down
+	sun.light_energy = maxf(lerpf(0.0, 0.62, smoothstep(0.0, 0.2, elevation)), 0.22 * smoothstep(0.0, 0.2, -elevation))
+	sun.light_color = Color(0.62, 0.74, 1.0) if elevation < 0.0 else Color(1.0, 0.96, 0.86).lerp(Color(1.0, 0.62, 0.36), dusk)
+
 	var env := world_env.environment
-	if env:
-		env.ambient_light_energy = lerpf(0.15, 0.8, day_factor)
-		env.ambient_light_color = Color(0.15, 0.2, 0.35).lerp(Color(0.6, 0.65, 0.7), day_factor)
-	var is_night := elevation < 0.05
-	if player and player.has_method("set_torch_lit"):
-		player.set_torch_lit(is_night)
+	env.ambient_light_energy = lerpf(0.34, 0.52, day)
+	env.ambient_light_color = Color(0.36, 0.46, 0.76).lerp(Color(0.74, 0.80, 0.92), day)
+	env.fog_light_color = Color(0.09, 0.14, 0.24).lerp(Color(0.66, 0.83, 0.88), day).lerp(Color(0.92, 0.62, 0.45), dusk * 0.5)
+	_sky.set_shader_parameter("daylight", day)
+	_sky.set_shader_parameter("dusk", dusk)
+	_sky.set_shader_parameter("cloud_shift", _time_of_day * 9.0)
+	if terrain.water_material:
+		terrain.water_material.set_shader_parameter("daylight", day)
+
+	player.set_torch_lit(elevation < 0.05)
+	player.set_night(is_night())

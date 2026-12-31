@@ -51,6 +51,8 @@ static func blank() -> Dictionary:
 		"buildings": {"structures": [], "toolCupboards": []},
 		"time": Config.DAY_START_TIME,
 		"spoiledAt": {},
+		# Only the Godot port uses this (world seed, bag size, loot).
+		"godot": {},
 	}
 
 
@@ -146,6 +148,7 @@ static func migrate(data: Dictionary) -> Dictionary:
 	# v4 added the spoilage clock — v3 saves simply have none.
 	var spoiled: Dictionary = data.get("spoiledAt", {}) if data.get("spoiledAt", {}) is Dictionary else {}
 	out["spoiledAt"] = spoiled
+	out["godot"] = data["godot"] if data.get("godot") is Dictionary else {}
 	out["saveVersion"] = Config.SAVE_VERSION
 	out["timestamp"] = int(data.get("timestamp", out["timestamp"]))
 	return out

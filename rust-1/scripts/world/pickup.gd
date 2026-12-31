@@ -24,6 +24,7 @@ const COLLECT_RADIUS := 1.8
 const BOB_SPEED := 2.0
 const BOB_HEIGHT := 0.15
 const SPIN_SPEED := 1.2
+const MODEL_SIZE := 0.55  # the longest side, in metres
 
 @export var item_id := "food"
 @export var amount := 1
@@ -41,8 +42,21 @@ func _ready() -> void:
 		var packed: PackedScene = load(ITEM_MODELS[item_id])
 		if packed:
 			var model: Node3D = packed.instantiate()
-			model.position.y = 0.5
 			_model_holder.add_child(model)
+			_fit(model)
+
+## The pack models come in very different scales; bring them to one size.
+func _fit(model: Node3D) -> void:
+	var box := AABB()
+	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		var part := model.global_transform.affine_inverse() * mesh.global_transform * mesh.get_aabb()
+		box = part if box.size == Vector3.ZERO else box.merge(part)
+	var longest := box.get_longest_axis_size()
+	if longest <= 0.0:
+		return
+	var factor := MODEL_SIZE / longest
+	model.scale *= factor
+	model.position = Vector3(0, 0.45, 0) - box.get_center() * factor
 
 func _process(delta: float) -> void:
 	_time += delta
