@@ -257,7 +257,7 @@ func _test_house() -> void:
 	wall.health = 100.0
 	var before: int = _inv.count("wood")
 	await _press("upgrade_build")
-	_check(wall.health == 250.0 and _inv.count("wood") == before - 30, "H repairs a damaged wall for a tenth")
+	_check(wall.health == 250.0 and _inv.count("wood") == before - 20, "H repairs a damaged wall for a tenth")
 	var count: int = _world.pieces().size()
 	await _press("demolish")
 	_check(_world.pieces().size() == count, "one X only asks")
@@ -288,7 +288,7 @@ func _test_storage() -> void:
 		piece.set_tier("Wood")
 	var pieces: int = _world.pieces().size()
 	_world._daily_upkeep()
-	_check(cupboard.storage.count("wood") == 400 - 6 * pieces, "the cupboard pays the daily upkeep")
+	_check(cupboard.storage.count("wood") == 400 - 4 * pieces, "the cupboard pays the daily upkeep")
 	var healthy: bool = _world.pieces().all(func(p: Node) -> bool: return p.health == p.max_health)
 	_check(healthy, "a paid house stays healthy")
 	cupboard.storage.items.clear()

@@ -44,7 +44,8 @@ static func run_all() -> void:
 
 	T.eq(Rules.next_tier("Twig"), "Wood", "twig becomes wood")
 	T.eq(Rules.next_tier("Armored"), "", "armored is the end")
+	T.eq(Rules.tier_cost("Wood"), {"wood": 200}, "wood costs 200")
 	T.eq(Rules.tier_cost("Stone"), {"stone": 300}, "the stone price comes from the shared data")
 	T.eq(Rules.repair_cost("Stone"), {"stone": 30}, "a repair costs a tenth")
 	T.eq(Rules.repair_cost("Twig"), {}, "twig repairs are free")
-	T.eq(Rules.upkeep(["Wood", "Wood", "Stone", "Twig"]), {"wood": 12, "stone": 6}, "the daily upkeep adds up")
+	T.eq(Rules.upkeep(["Wood", "Wood", "Stone", "Twig"]), {"wood": 8, "stone": 6}, "the daily upkeep adds up")

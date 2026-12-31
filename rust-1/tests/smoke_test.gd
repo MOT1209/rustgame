@@ -54,14 +54,14 @@ func _phase_gather() -> void:
 
 func _phase_upgrade() -> void:
 	_inv.reset()
-	_inv.add("wood", 320)
+	_inv.add("wood", 220)
 	_inv.add("hammer")
 	var rules = load("res://scripts/core/build_rules.gd")
 	var piece = _world.add_piece(rules.entry("foundation", Vector2i(2, 2), 0, 0, 3.0))
 	_check(piece.tier == "Twig", "a new piece is Twig")
 	_player.builder._target = piece
 	_check(_player.builder.upgrade() and piece.tier == "Wood", "upgrade Twig->Wood with cost")
-	_check(_inv.count("wood") == 20, "upgrade consumed 300 wood (have %d)" % _inv.count("wood"))
+	_check(_inv.count("wood") == 20, "upgrade consumed 200 wood (have %d)" % _inv.count("wood"))
 	_check(not _player.builder.upgrade() and piece.tier == "Wood", "upgrade blocked without resources")
 	_world.remove_piece(piece)
 
