@@ -100,7 +100,7 @@ func _build_texts() -> void:
 	_chips = UiKit.anchor(self, 1.0, 0.0)
 
 	var corner := UiKit.anchor(self, 1.0, 1.0)
-	_keys = UiKit.label(corner, "C تصنيع   T حقيبة   Q بناء   E تفاعل\nF أكل   R شرب   B علاج   V كاميرا   Esc قائمة",
+	_keys = UiKit.label(corner, "C تصنيع   E حقيبة   Q بناء   F تفاعل\nT أكل   R شرب   B علاج   V كاميرا   Esc قائمة",
 			Rect2(-460, -64, 446, 52), 14, Color(1, 1, 1, 0.85), HORIZONTAL_ALIGNMENT_RIGHT, false, 6)
 
 	var top := UiKit.anchor(self, 0.5, 0.0)

@@ -1,5 +1,5 @@
 extends CanvasLayer
-## The bag (T), crafting (C) and storage. The world keeps running behind it.
+## The bag (E), crafting (C) and storage. The world keeps running behind it.
 
 const Crafting := preload("res://scripts/core/crafting.gd")
 const Items := preload("res://scripts/core/items.gd")

@@ -291,7 +291,7 @@ func _warn_about(events: Array) -> void:
 			Survival.STATE_THIRSTY:
 				GameEvents.show_message("أنت عطشان. اضغط R لتشرب")
 			Survival.STATE_HUNGRY:
-				GameEvents.show_message("أنت جائع. اضغط F لتأكل")
+				GameEvents.show_message("أنت جائع. اضغط T لتأكل")
 			Survival.STATE_DEHYDRATED, Survival.STATE_STARVING, Survival.STATE_CRITICAL:
 				GameEvents.show_message("ابحث عن طعام وماء فورًا!")
 
@@ -521,7 +521,7 @@ func _hit() -> void:
 	else:
 		swing(_held)
 
-## E: doors, boxes and the cupboard; anything else is a hit.
+## F: doors, boxes and the cupboard; anything else is a hit.
 func _interact() -> void:
 	var node := builder.target()
 	if node != null and node.has_method("interact") and not node.prompt().is_empty():

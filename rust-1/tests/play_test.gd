@@ -89,6 +89,15 @@ func _frames(n: int) -> void:
 		await physics_frame
 
 
+func _key(code: Key) -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.physical_keycode = code
+		event.pressed = down
+		Input.parse_input_event(event)
+		await _frames(3)
+
+
 func _press(action: String) -> void:
 	var event := InputEventAction.new()
 	event.action = action
@@ -124,8 +133,13 @@ func _test_bag() -> void:
 	_inv.reset()
 	_inv.add("wood", 7)
 	await _press("inventory")
-	_check(_world.menu.mode == "bag" and _player.input_locked, "T opens the bag and stops the player")
+	_check(_world.menu.mode == "bag" and _player.input_locked, "the bag opens and stops the player")
 	_check(_has_text(_world.menu, "خشب") and _has_text(_world.menu, "7"), "the bag lists the wood")
+	await _key(KEY_E)
+	_check(_world.menu.mode == "", "the E key closes the bag")
+	await _key(KEY_E)
+	_check(_world.menu.mode == "bag", "the E key opens the bag")
+	_check(InputMap.action_get_events("interact")[0].physical_keycode == KEY_F, "F is the key for doors and boxes")
 	await _press("ui_cancel")
 	_check(_world.menu.mode == "" and not paused and not _player.input_locked, "Esc closes the bag, not the game")
 	await _press("craft_menu")

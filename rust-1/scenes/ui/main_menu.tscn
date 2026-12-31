@@ -78,7 +78,7 @@ theme_override_font_sizes/font_size = 18
 [node name="Hints" type="Label" parent="Center"]
 text_direction = 2
 text = "WASD حركة   Shift ركض   Space قفز   النقر: ضرب
-C تصنيع   T حقيبة   Q بناء   V كاميرا"
+C تصنيع   E حقيبة   F تفاعل   Q بناء   V كاميرا"
 horizontal_alignment = 1
 theme_override_colors/font_color = Color(1, 1, 1, 0.95)
 theme_override_colors/font_outline_color = Color(0.1, 0.09, 0.12, 1)
