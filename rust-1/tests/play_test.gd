@@ -153,6 +153,7 @@ func _test_bag() -> void:
 	_check(_world.menu.mode == "" and not paused and not _player.input_locked, "Esc closes the bag, not the game")
 	await _press("craft_menu")
 	_check(_world.menu.mode == "craft", "C opens crafting")
+	_check(root.get_visible_rect().encloses(_world.menu._root.get_child(0).get_global_rect()), "the screen is in the middle")
 	for tab in _world.menu.TABS:
 		_world.menu._on_tab(tab[0])
 	for id in _world.menu.RECIPES:
@@ -763,11 +764,24 @@ func _test_touch() -> void:
 	await _tap("inventory")
 	_check(_world.menu.mode == "bag" and not touch.visible and _player.stick == Vector2.ZERO, "the bag opens and the walking stops")
 	await _finger(0, home, false)
+	_world.menu._tab = "all"
+	for page in ["bag", "craft"]:
+		_world.menu.open(page)
+		await _frames(2)
+		_check(root.get_visible_rect().encloses(_world.menu._root.get_child(0).get_global_rect()), "the %s fits on a phone" % page)
+	var scroll: ScrollContainer = _world.menu._scroll
+	_check(scroll.get_child(0).size.y > scroll.size.y, "there is more to craft further down")
+	scroll.scroll_vertical = 60
+	_world.menu._on_recipe("torch")
+	await _frames(3)
+	_check(_world.menu._scroll.scroll_vertical == 60, "choosing a card keeps the place in the list")
 	_world.menu.close()
 	await _frames(3)
 	await _tap("pause")
 	_check(paused, "the pause button works")
-	await _press("ui_cancel")
+	_controls.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await _frames(3)
+	_check(not paused, "the back button of the phone goes back")
 	await _frames(3)
 	_player.thirst = 40.0
 	_inv.add("water", 1)
