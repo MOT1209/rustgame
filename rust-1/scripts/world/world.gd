@@ -476,6 +476,8 @@ func _spawn_grass() -> void:
 		multi.instance_count = tiles[key].size()
 		for i in tiles[key].size():
 			multi.set_instance_transform(i, tiles[key][i])
+		if OS.has_feature("mobile"):
+			multi.visible_instance_count = multi.instance_count / 2
 		var node := MultiMeshInstance3D.new()
 		node.name = "Grass"
 		node.multimesh = multi

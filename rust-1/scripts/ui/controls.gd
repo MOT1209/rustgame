@@ -61,6 +61,26 @@ func _ready() -> void:
 		_first[action] = InputMap.action_get_events(action)[0]
 	touch = _is_phone()
 	load_file()
+	if _is_phone():
+		# Phone screens have far more pixels than a phone can draw smoothly in 3D.
+		# The buttons and texts stay sharp.
+		var size := DisplayServer.screen_get_size()
+		get_viewport().scaling_3d_scale = clampf(800.0 / mini(size.x, size.y), 0.5, 1.0)
+
+
+## The back button of a phone does what Esc does; in the main menu it leaves the game.
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_WM_GO_BACK_REQUEST:
+		return
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("_on_start_pressed") and scene.find_children("*", "CanvasLayer", false, false).is_empty():
+		get_tree().quit()
+		return
+	for down in [true, false]:
+		var event := InputEventAction.new()
+		event.action = "ui_cancel"
+		event.pressed = down
+		Input.parse_input_event(event)
 
 
 static func _is_phone() -> bool:
