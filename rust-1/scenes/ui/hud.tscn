@@ -35,7 +35,25 @@ value = 100.0
 show_percentage = false
 
 [node name="HungerBar" type="ProgressBar" parent="StatsPanel"]
-custom_minimum_size = Vector2(250, 14)
+custom_minimum_size = Vector2(250, 16)
+max_value = 100.0
+value = 100.0
+show_percentage = false
+
+[node name="ThirstBar" type="ProgressBar" parent="StatsPanel"]
+custom_minimum_size = Vector2(250, 16)
+max_value = 100.0
+value = 100.0
+show_percentage = false
+
+[node name="StaminaBar" type="ProgressBar" parent="StatsPanel"]
+custom_minimum_size = Vector2(250, 16)
+max_value = 100.0
+value = 100.0
+show_percentage = false
+
+[node name="TemperatureBar" type="ProgressBar" parent="StatsPanel"]
+custom_minimum_size = Vector2(250, 16)
 max_value = 100.0
 value = 100.0
 show_percentage = false

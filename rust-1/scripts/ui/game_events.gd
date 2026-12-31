@@ -4,6 +4,7 @@ extends Node
 signal message_shown(text: String)
 signal player_health_changed(current: float, max: float)
 signal player_hunger_changed(current: float, max: float)
+signal player_vitals_changed(thirst: float, stamina: float, temperature: float)
 signal build_tier_changed(tier: String)
 signal inventory_changed
 
@@ -18,6 +19,9 @@ func notify_player_health(current: float, max: float) -> void:
 
 func notify_player_hunger(current: float, max: float) -> void:
 	player_hunger_changed.emit(current, max)
+
+func notify_player_vitals(thirst: float, stamina: float, temperature: float) -> void:
+	player_vitals_changed.emit(thirst, stamina, temperature)
 
 func notify_inventory_changed() -> void:
 	inventory_changed.emit()

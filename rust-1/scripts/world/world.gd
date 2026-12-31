@@ -19,9 +19,11 @@ const LOOT := {
 	"backpack": 1,
 }
 
-const DAY_LENGTH := 300.0  # seconds per full day
+const Config := preload("res://scripts/core/config.gd")
 
-var _time_of_day := 0.3  # 0..1, start in the morning
+## 0..1 (0.25 = noon, 0.5 = sunset). The day length and the start time are
+## shared with the JS game.
+var _time_of_day := Config.DAY_START_TIME / Config.DAY_LENGTH
 
 @onready var sun: DirectionalLight3D = $Sun
 @onready var world_env: WorldEnvironment = $WorldEnvironment
@@ -79,18 +81,22 @@ func _spawn_loot() -> void:
 			pickup.position = _ground_pos(rng) + Vector3(0, 0.1, 0)
 			add_child(pickup)
 
+## The cold part of the night — the same window as DayNight.isNight in the JS game.
+func is_night() -> bool:
+	return _time_of_day > 0.5 and _time_of_day < 0.9
+
 func _tick_day_night(delta: float) -> void:
-	_time_of_day = fmod(_time_of_day + delta / DAY_LENGTH, 1.0)
+	_time_of_day = fmod(_time_of_day + delta / Config.DAY_LENGTH, 1.0)
 	var angle := _time_of_day * TAU
 	var elevation := sin(angle)  # >0 day, <0 night
 	# Rotate sun around the world
-	sun.rotation = Vector3(-angle + PI * 0.5, PI * 0.25, 0)
+	sun.rotation = Vector3(-angle, PI * 0.25, 0)  # sunrise 0, noon straight down
 	var day_factor := clampf(elevation * 2.0 + 0.25, 0.0, 1.0)
 	sun.light_energy = lerpf(0.05, 1.2, day_factor)
 	var env := world_env.environment
 	if env:
 		env.ambient_light_energy = lerpf(0.15, 0.8, day_factor)
 		env.ambient_light_color = Color(0.15, 0.2, 0.35).lerp(Color(0.6, 0.65, 0.7), day_factor)
-	var is_night := elevation < 0.05
-	if player and player.has_method("set_torch_lit"):
-		player.set_torch_lit(is_night)
+	if player:
+		player.set_torch_lit(elevation < 0.05)
+		player.set_night(is_night())

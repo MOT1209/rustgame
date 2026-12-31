@@ -18,6 +18,7 @@ const BUILD_RANGE := 12.0
 const BUILD_TARGET_CAMERA_LAYER := 1  # world/terrain layer
 const INTERACT_MASK := 5  # world (1) + building (4)
 const INTERACT_RANGE := 5.0
+const WORLD_FLOOR := -50.0  # below this the player has left the map
 
 const STATE_IDLE := "Idle"
 const STATE_WALK := "Walk"
@@ -31,10 +32,6 @@ const BLUEPRINTS := [
 
 const MAX_HEALTH := 100.0
 const MAX_HUNGER := 100.0
-const HUNGER_DRAIN := 0.25
-const HUNGER_DRAIN_SPRINT := 0.5
-const STARVE_DAMAGE := 2.0
-const REGEN_RATE := 1.0
 
 # The verified survival system (port of js/player/survival.ts). The player's
 # own numbers below stay as they are, but the tick now also drives thirst,
@@ -42,6 +39,8 @@ const REGEN_RATE := 1.0
 const Survival := preload("res://scripts/core/survival.gd")
 const Stamina := preload("res://scripts/core/stamina.gd")
 const Damage := preload("res://scripts/core/damage.gd")
+const Items := preload("res://scripts/core/items.gd")
+const Config := preload("res://scripts/core/config.gd")
 
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var camera: Camera3D = $CameraPivot/Camera3D
@@ -76,6 +75,8 @@ var _fall_speed := 0.0
 var _last_health_int := -1
 var _last_hunger_int := -1
 var _is_sprinting := false
+var _sprint_locked := false  # exhausted: release Shift before sprinting again
+var _is_night := false
 var _torch_light: OmniLight3D
 
 func _ready() -> void:
@@ -120,6 +121,12 @@ func set_torch_lit(lit: bool) -> void:
 	if _torch_light:
 		_torch_light.light_energy = 2.4 if lit else 0.0
 
+## The world tells the player when the cold part of the night is on.
+func set_night(night: bool) -> void:
+	if night and not _is_night:
+		GameEvents.show_message("Night falls. Stay near a bonfire to keep warm!")
+	_is_night = night
+
 func _setup_axe() -> void:
 	var axe: Node3D = AXE_MODEL.instantiate()
 	axe.name = "Axe"
@@ -157,22 +164,22 @@ func _unhandled_input(event: InputEvent) -> void:
 func _handle_build_input(event: InputEvent) -> void:
 	if event.is_action_pressed("build_open") or event.is_action_pressed("cancel_build"):
 		_toggle_build_mode()
-		event.accept()
+		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("build_slot_1"):
 		_select_blueprint(0)
-		event.accept()
+		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("build_slot_2"):
 		_select_blueprint(1)
-		event.accept()
+		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("build_slot_3"):
 		_select_blueprint(2)
-		event.accept()
+		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		_place_blueprint()
-		event.accept()
+		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseMotion:
 		_update_ghost_target()
-		event.accept()
+		get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
 	_tick_survival(delta)
@@ -184,6 +191,8 @@ func _physics_process(delta: float) -> void:
 	_track_fall()
 	move_and_slide()
 	_apply_fall_damage()
+	if global_position.y < WORLD_FLOOR:
+		_die()
 	_face_movement_direction()
 	_update_animation()
 	if build_mode:
@@ -232,21 +241,33 @@ func _tick_survival(delta: float) -> void:
 	var result := Survival.tick(stats, delta, {
 		"sprinting": _is_sprinting,
 		"near_fire": _is_near_fire(),
+		"is_night": _is_night,
 	})
-	_apply_stats(stats)
 
 	# The stamina rules come from the same port (js/player/stamina.ts).
-	var stamina_result := Stamina.update(stats, delta, {
+	Stamina.update(stats, delta, {
 		"want_sprint": _is_sprinting,
 		"freezing": result["freezing"],
 	})
-	stamina = stats["stamina"]
+	_apply_stats(stats)
+	_warn_about(result["events"])
 
-	# The Godot prototype drains the hunger faster than the JS game did; the
-	# shared system uses the JS numbers, so keep the prototype's own pace for
-	# the hunger only when the player is not sprinting... (the shared numbers
-	# are authoritative — see scripts/core/config.gd).
-	_push_stats()
+	# Thirst, hunger, cold and bleeding damage the health inside the tick, so
+	# the death check belongs here as well as in take_damage().
+	if health <= 0.0:
+		_die()
+	else:
+		_push_stats()
+
+func _warn_about(events: Array) -> void:
+	for event in events:
+		match event["to"]:
+			Survival.STATE_THIRSTY:
+				GameEvents.show_message("You are thirsty. Press R to drink.")
+			Survival.STATE_HUNGRY:
+				GameEvents.show_message("You are hungry. Press F to eat.")
+			Survival.STATE_DEHYDRATED, Survival.STATE_STARVING, Survival.STATE_CRITICAL:
+				GameEvents.show_message("Find food and water now!")
 
 func _push_stats(force := false) -> void:
 	var h := int(health)
@@ -257,6 +278,7 @@ func _push_stats(force := false) -> void:
 	if force or hu != _last_hunger_int:
 		_last_hunger_int = hu
 		GameEvents.notify_player_hunger(hunger, MAX_HUNGER)
+	GameEvents.notify_player_vitals(thirst, stamina, temperature)
 
 func take_damage(amount: float, silent := false) -> void:
 	if amount <= 0.0:
@@ -276,8 +298,15 @@ func _die() -> void:
 	GameEvents.show_message("You died. Respawning...")
 	global_position = _spawn_pos
 	velocity = Vector3.ZERO
+	_fall_speed = 0.0
+	# The same respawn values as the JS game (doRevive in js/game.js).
 	health = MAX_HEALTH
-	hunger = 70.0
+	hunger = 80.0
+	thirst = 80.0
+	stamina = 100.0
+	temperature = 90.0
+	radiation = 0.0
+	bleeding = 0.0
 	_push_stats(true)
 
 func _track_fall() -> void:
@@ -294,13 +323,14 @@ func _apply_fall_damage() -> void:
 	_was_on_floor = is_on_floor()
 
 func _use_heal() -> void:
-	if health >= MAX_HEALTH:
+	if health >= MAX_HEALTH and bleeding <= 0.0:
 		GameEvents.show_message("Health already full.")
 		return
 	if Inventory.consume("medkit"):
 		heal(50.0)
 		GameEvents.show_message("Used First Aid Kit (+50 HP).")
 	elif Inventory.consume("bandage"):
+		bleeding = 0.0
 		heal(25.0)
 		GameEvents.show_message("Used Bandage (+25 HP).")
 	else:
@@ -311,20 +341,27 @@ func _eat_food() -> void:
 		GameEvents.show_message("Not hungry.")
 		return
 	if Inventory.consume("food"):
-		hunger = clampf(hunger + 35.0, 0.0, MAX_HUNGER)
-		_push_stats(true)
-		GameEvents.show_message("Ate canned food (+35 hunger).")
+		_apply_food("canned_food")
+		GameEvents.show_message("Ate canned food.")
 	else:
 		GameEvents.show_message("No food. Search cans!")
 
 func _drink_water() -> void:
+	if thirst >= Config.MAX_THIRST:
+		GameEvents.show_message("Not thirsty.")
+		return
 	if not Inventory.consume("water"):
 		GameEvents.show_message("No water. Search bottles!")
 		return
-	hunger = clampf(hunger + 15.0, 0.0, MAX_HUNGER)
-	heal(5.0)
+	_apply_food("water")
+	GameEvents.show_message("Drank water.")
+
+## What a food or drink restores comes from data/seed/consumables.json.
+func _apply_food(item: String) -> void:
+	var def := Items.get_food_def(item)
+	hunger = clampf(hunger + float(def.get("hungerRestore", 0)), 0.0, MAX_HUNGER)
+	thirst = clampf(thirst + float(def.get("thirstRestore", 0)), 0.0, Config.MAX_THIRST)
 	_push_stats(true)
-	GameEvents.show_message("Drank water (+15 hunger, +5 HP).")
 
 # --- movement / camera / anim (unchanged) ---
 
@@ -333,13 +370,19 @@ func _apply_gravity(delta: float) -> void:
 		velocity.y -= gravity * delta
 
 func _handle_jump() -> void:
-	if Input.is_action_just_pressed("jump") and is_on_floor():
+	if Input.is_action_just_pressed("jump") and is_on_floor() and stamina >= Config.JUMP_DRAIN:
 		velocity.y = JUMP_VELOCITY
+		stamina -= Config.JUMP_DRAIN
 
 func _handle_movement(delta: float) -> void:
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var speed := RUN_SPEED if Input.is_action_pressed("sprint") else WALK_SPEED
-	_is_sprinting = Input.is_action_pressed("sprint") and input_dir.length() > 0.1
+	var wants_sprint := Input.is_action_pressed("sprint")
+	if not wants_sprint:
+		_sprint_locked = false
+	elif stamina < Config.MINIMUM_SPRINT_STAMINA:
+		_sprint_locked = true
+	_is_sprinting = wants_sprint and not _sprint_locked and input_dir.length() > 0.1
+	var speed := RUN_SPEED if _is_sprinting else WALK_SPEED
 	var direction := (transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
 	if build_mode:
 		speed *= 0.15

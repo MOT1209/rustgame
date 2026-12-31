@@ -36,7 +36,6 @@ func _process(_delta: float) -> bool:
 		_phase_consumables()
 		_phase_build_costs()
 		_finish()
-		return true
 	return false
 
 func _phase_gather() -> void:
@@ -89,9 +88,9 @@ func _phase_consumables() -> void:
 	_player.health = 40.0
 	_player._use_heal()
 	_check(_player.health > 60.0, "bandage heals (%.1f)" % _player.health)
-	var h_before: float = _player.hunger
+	_player.thirst = 20.0
 	_player._drink_water()
-	_check(_player.hunger > h_before, "drink restores hunger")
+	_check(_player.thirst > 50.0, "drink restores thirst (%.1f)" % _player.thirst)
 	_player.take_damage(5.0)
 	_check(_player.health < 100.0, "damage applies")
 
@@ -118,5 +117,7 @@ func _find_pickup():
 func _finish() -> void:
 	if _failures.is_empty():
 		print("SMOKE_RESULT: ALL_PASS")
+		quit(0)
 	else:
 		print("SMOKE_RESULT: FAILURES=%d" % _failures.size())
+		quit(1)
