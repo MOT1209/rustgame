@@ -1,60 +1,99 @@
 extends StaticBody3D
-## Harvestable resource node (Phase 5): tree or rock.
-## Types add inventory on gather, then get consumed over hits.
+## Harvestable node: tree, rock, ore or barrel. Hits, yields and tools come
+## from the shared data/seed/resource_nodes.json.
 
-enum Kind { TREE, ROCK }
+enum Kind { TREE, ROCK, IRON, SULFUR, BARREL }
+
+const DATA_PATH := "res://data/seed/resource_nodes.json"
+const TYPES := ["tree", "rock", "iron", "sulfur", "barrel"]
+const TOOLS := {"Axe": "stone_hatchet", "Pickaxe": "stone_pickaxe"}
+
+static var _data: Dictionary = {}
 
 @export var kind: Kind = Kind.TREE
+## The look of a tree: "grass", "snow", "swamp" or "dry".
+@export var biome := "grass"
+@export var variant := 0
 
 var hits_left := 3
-var drops: Dictionary = {}
-
-const TREE_DROPS := {"wood": 3}
-const ROCK_DROPS := {"stone": 2}
 
 @onready var mesh_root: Node3D = $MeshRoot
+@onready var _shape: CollisionShape3D = $CollisionShape3D
+
+
+static func definition(node_kind: int) -> Dictionary:
+	if _data.is_empty():
+		var parsed = JSON.parse_string(FileAccess.get_file_as_string(DATA_PATH))
+		if parsed is Dictionary:
+			for entry in parsed.get("nodes", []):
+				_data[entry["nodeType"]] = entry
+	return _data.get(TYPES[node_kind], {})
+
 
 func _ready() -> void:
-	drops = TREE_DROPS if kind == Kind.TREE else ROCK_DROPS
-	hits_left = 3 if kind == Kind.TREE else 4
-	_build_mesh()
+	hits_left = int(definition(kind).get("nodeHealth", 3))
+	var box := BoxShape3D.new()
+	match kind:
+		Kind.TREE:
+			mesh_root.add_child(GameModels.show(_tree_mesh(), 0.035))
+			box.size = Vector3(0.8, 5.0, 0.8)
+		Kind.BARREL:
+			var paint: Color = [Color(0.75, 0.28, 0.20), Color(0.24, 0.44, 0.62), Color(0.80, 0.62, 0.22)][variant % 3]
+			mesh_root.add_child(GameModels.show(GameModels.barrel(paint), 0.02))
+			box.size = Vector3(0.8, 1.1, 0.8)
+		_:
+			var ore := Color.TRANSPARENT
+			if kind == Kind.IRON:
+				ore = Color(0.80, 0.48, 0.30)
+			elif kind == Kind.SULFUR:
+				ore = Color(0.95, 0.85, 0.30)
+			mesh_root.add_child(GameModels.show(GameModels.rock(variant, ore), 0.03))
+			box.size = Vector3(1.9, 1.5, 1.7)
+	_shape.shape = box
+	_shape.position = Vector3(0, box.size.y * 0.5 - 0.1, 0)
 
-func _build_mesh() -> void:
-	for child in mesh_root.get_children():
-		child.queue_free()
-	if kind == Kind.TREE:
-		_build_tree()
-	else:
-		_build_rock()
 
-func _add_box(parent: Node3D, size: Vector3, pos: Vector3, color: Color) -> void:
-	var mi := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	mi.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.roughness = 0.9
-	mi.material_override = mat
-	mi.position = pos
-	parent.add_child(mi)
+func _tree_mesh() -> ArrayMesh:
+	match biome:
+		"snow":
+			return GameModels.pine(variant % 3, true)
+		"swamp":
+			return GameModels.dead_tree(variant % 3)
+		"dry":
+			return GameModels.dead_tree(variant % 3) if variant % 4 != 0 else GameModels.broadleaf(3)
+	return GameModels.broadleaf(variant % 3) if variant % 3 == 0 else GameModels.pine(variant % 3)
 
-func _build_tree() -> void:
-	var trunk_scale := 1.0 - float(hits_left - 1) / 3.0 * 0.5
-	_add_box(mesh_root, Vector3(0.4 * trunk_scale, 1.6 * trunk_scale, 0.4 * trunk_scale), Vector3(0, 0.8 * trunk_scale, 0), Color(0.42, 0.3, 0.16))
-	var foliage_scale := 1.0 - float(hits_left - 1) / 3.0 * 0.4
-	_add_box(mesh_root, Vector3(1.6 * foliage_scale, 1.4 * foliage_scale, 1.6 * foliage_scale), Vector3(0, 2.2 * foliage_scale, 0), Color(0.2, 0.45, 0.15))
 
-func _build_rock() -> void:
-	var scale := 1.0 - float(hits_left - 1) / 4.0 * 0.5
-	_add_box(mesh_root, Vector3(1.4 * scale, 1.2 * scale, 1.4 * scale), Vector3(0, 0.6 * scale, 0), Color(0.5, 0.5, 0.52))
+## The tool item that doubles the yield ("" = none).
+func best_tool() -> String:
+	return TOOLS.get(definition(kind).get("requiredTool", ""), "")
 
+
+## One hit. `power` multiplies the yield (2 with the right tool).
 func gather(power: int = 1) -> Dictionary:
-	hits_left -= power
-	_build_mesh()
 	if hits_left <= 0:
-		var label := "Tree" if kind == Kind.TREE else "Rock"
-		GameEvents.show_message(label + " harvested.")
-		queue_free()
-		return drops
+		return {}
+	hits_left -= 1
+	var def := definition(kind)
+	var drops := {def["resourceItemId"]: int(def["yieldPerHit"]) * power}
+	if def.has("bonusResourceId"):
+		drops[def["bonusResourceId"]] = int(def["bonusYield"])
+	if hits_left <= 0:
+		_break_down()
+	else:
+		var tween := create_tween()
+		tween.tween_property(mesh_root, "rotation:z", 0.05, 0.05)
+		tween.tween_property(mesh_root, "rotation:z", -0.035, 0.08)
+		tween.tween_property(mesh_root, "rotation:z", 0.0, 0.10)
 	return drops
+
+
+## Trees fall over, everything else crumbles.
+func _break_down() -> void:
+	_shape.set_deferred("disabled", true)
+	var tween := create_tween()
+	if kind == Kind.TREE:
+		tween.tween_property(mesh_root, "rotation:x", PI * 0.48, 1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tween.tween_interval(0.5)
+	tween.tween_property(mesh_root, "scale", Vector3.ONE * 0.01, 0.25)
+	tween.tween_callback(queue_free)

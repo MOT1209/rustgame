@@ -1,6 +1,6 @@
 extends CharacterBody3D
 ## Player controller (Phases 1-7).
-## Movement, jump, sprint, third-person camera, GLB animation, building,
+## Movement, jump, sprint, first/third-person camera (V), building,
 ## gathering, survival stats (health/hunger), consumables, axe + torch.
 
 const WALK_SPEED := 4.5
@@ -12,16 +12,17 @@ const PITCH_LIMIT := 1.48353  # 85 degrees in radians
 const BUILDING_SCENE := preload("res://scenes/world/building.tscn")
 const TENT_SCENE := preload("res://scenes/world/tent.tscn")
 const BONFIRE_SCENE := preload("res://scenes/world/bonfire.tscn")
-const AXE_MODEL := preload("res://assets/models/pack/Axe.glb")
 const BUILDING_SIZE := 3.0
 const BUILD_RANGE := 12.0
 const BUILD_TARGET_CAMERA_LAYER := 1  # world/terrain layer
 const INTERACT_MASK := 5  # world (1) + building (4)
-const INTERACT_RANGE := 5.0
+const INTERACT_RANGE := 3.6  # from the eyes
+const HIT_COOLDOWN := 0.45
+const EYE_HEIGHT := 1.66
+const THIRD_PERSON_OFFSET := Vector3(0.65, 0.35, 3.8)
+const SWIM_DEPTH := 1.15  # the feet hang this far below the sea level (y = 0)
+const MAP_RADIUS := 168.0
 const WORLD_FLOOR := -50.0  # below this the player has left the map
-
-const STATE_IDLE := "Idle"
-const STATE_WALK := "Walk"
 
 # Blueprints: name -> {scene or "", cost, ghost size, y offset}
 const BLUEPRINTS := [
@@ -45,7 +46,6 @@ const Config := preload("res://scripts/core/config.gd")
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var camera: Camera3D = $CameraPivot/Camera3D
 @onready var visual: Node3D = $Visual
-@onready var animation_player: AnimationPlayer = $Visual/AnimationPlayer
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
@@ -59,7 +59,6 @@ var stamina := 100.0
 var temperature := 100.0
 var radiation := 0.0
 var bleeding := 0.0
-var gather_power := 2  # axe equipped
 
 var _ghost: MeshInstance3D
 var _ghost_target := Vector3.ZERO
@@ -68,7 +67,13 @@ var _ghost_affordable := false
 var _target_material := StandardMaterial3D.new()
 var _grid := BUILDING_SIZE
 
-var _current_anim := ""
+var first_person := true
+var _hands: Node3D
+var _build_turn := 0.0
+var _hit_wait := 0.0
+var _bob := 0.0
+var _landing := 0.0
+var _hand_swing := 0.0
 var _spawn_pos := Vector3.ZERO
 var _was_on_floor := true
 var _fall_speed := 0.0
@@ -85,8 +90,8 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	_setup_ghost()
 	_setup_torch()
-	_setup_axe()
-	_play_anim(STATE_IDLE)
+	_setup_hands()
+	_apply_view()
 	_push_stats(true)
 
 func _setup_ghost() -> void:
@@ -99,6 +104,7 @@ func _setup_ghost() -> void:
 	_target_material.no_depth_test = true
 	_ghost.material_override = _target_material
 	_ghost.visible = false
+	_ghost.top_level = true
 	add_child(_ghost)
 
 func _refresh_ghost_mesh() -> void:
@@ -127,32 +133,56 @@ func set_night(night: bool) -> void:
 		GameEvents.show_message("Night falls. Stay near a bonfire to keep warm!")
 	_is_night = night
 
-func _setup_axe() -> void:
-	var axe: Node3D = AXE_MODEL.instantiate()
-	axe.name = "Axe"
-	axe.position = Vector3(0.34, 0.85, -0.08)
-	axe.rotation_degrees = Vector3(10, 0, -18)
-	visual.add_child(axe)
+## The arm and the hatchet seen in first person.
+func _setup_hands() -> void:
+	_hands = Node3D.new()
+	_hands.name = "Hands"
+	camera.add_child(_hands)
+	var arm := GameModels.show(GameModels.forearm(), 0.006)
+	arm.rotation = Vector3(0.35, 0.30, 0)
+	_hands.add_child(arm)
+	var tool := GameModels.show(GameModels.hatchet(), 0.006)
+	tool.rotation = Vector3(-0.42, 0.10, 0.12)
+	tool.position = Vector3(-0.01, 0.03, -0.02)
+	_hands.add_child(tool)
+	for part: MeshInstance3D in _hands.get_children():
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-func _play_anim(anim_name: String) -> void:
-	if _current_anim == anim_name:
-		return
-	_current_anim = anim_name
-	if not animation_player or not animation_player.has_animation(anim_name):
-		return
-	var anim := animation_player.get_animation(anim_name)
-	anim.loop_mode = Animation.LOOP_LINEAR
-	animation_player.play(anim_name)
+func _apply_view() -> void:
+	visual.visible = not first_person
+	_hands.visible = first_person
+
+## Puts the player somewhere and makes it the respawn point.
+func place_at(pos: Vector3) -> void:
+	global_position = pos
+	_spawn_pos = pos
+	velocity = Vector3.ZERO
+
+func _look(event: InputEventMouseMotion) -> void:
+	rotate_y(-event.relative.x * MOUSE_SENSITIVITY)
+	camera_pivot.rotate_x(-event.relative.y * MOUSE_SENSITIVITY)
+	camera_pivot.rotation.x = clampf(camera_pivot.rotation.x, -PITCH_LIMIT, PITCH_LIMIT)
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		_look(event)
+		return
+	if event.is_action_pressed("ui_cancel"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		return
+	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		return
+	if event.is_action_pressed("toggle_camera"):
+		first_person = not first_person
+		_apply_view()
+		return
 	if build_mode:
 		_handle_build_input(event)
 		return
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		rotate_y(-event.relative.x * MOUSE_SENSITIVITY)
-		camera_pivot.rotate_x(-event.relative.y * MOUSE_SENSITIVITY)
-		camera_pivot.rotation.x = clampf(camera_pivot.rotation.x, -PITCH_LIMIT, PITCH_LIMIT)
-	if event.is_action_pressed("build_open"):
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		_hit()
+	elif event.is_action_pressed("build_open"):
 		_toggle_build_mode()
 	elif event.is_action_pressed("heal"):
 		_use_heal()
@@ -177,9 +207,6 @@ func _handle_build_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
 		_place_blueprint()
 		get_viewport().set_input_as_handled()
-	elif event is InputEventMouseMotion:
-		_update_ghost_target()
-		get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
 	_tick_survival(delta)
@@ -193,14 +220,17 @@ func _physics_process(delta: float) -> void:
 	_apply_fall_damage()
 	if global_position.y < WORLD_FLOOR:
 		_die()
+	_keep_on_map()
 	_face_movement_direction()
-	_update_animation()
+	visual.animate(Vector2(velocity.x, velocity.z).length(), is_on_floor(), delta)
+	_move_camera(delta)
+	_hit_wait = maxf(0.0, _hit_wait - delta)
 	if build_mode:
 		_update_ghost_target()
 		_apply_ghost()
-	else:
-		_handle_orientation_keys()
-		_handle_interact()
+		_handle_orientation_keys(delta)
+	elif Input.is_action_just_pressed("interact"):
+		_hit()
 
 # --- survival ---
 
@@ -242,6 +272,7 @@ func _tick_survival(delta: float) -> void:
 		"sprinting": _is_sprinting,
 		"near_fire": _is_near_fire(),
 		"is_night": _is_night,
+		"in_water": is_swimming(),
 	})
 
 	# The stamina rules come from the same port (js/player/stamina.ts).
@@ -319,6 +350,7 @@ func _apply_fall_damage() -> void:
 			var dmg := (-_fall_speed - 12.0) * 8.0
 			take_damage(dmg)
 			GameEvents.show_message("Fall damage: %d." % int(dmg))
+		_landing = clampf(-_fall_speed * 0.018, 0.0, 0.22)
 		_fall_speed = 0.0
 	_was_on_floor = is_on_floor()
 
@@ -366,8 +398,24 @@ func _apply_food(item: String) -> void:
 # --- movement / camera / anim (unchanged) ---
 
 func _apply_gravity(delta: float) -> void:
-	if not is_on_floor():
+	if is_swimming():
+		# Float at the surface instead of sinking.
+		velocity.y = lerpf(velocity.y, clampf((-SWIM_DEPTH - global_position.y) * 4.0, -2.0, 3.0), 0.2)
+		_fall_speed = 0.0
+	elif not is_on_floor():
 		velocity.y -= gravity * delta
+
+func is_swimming() -> bool:
+	return global_position.y < -SWIM_DEPTH + 0.1
+
+## Far out the sea is too rough to swim on.
+func _keep_on_map() -> void:
+	var flat := Vector2(global_position.x, global_position.z)
+	if flat.length() > MAP_RADIUS:
+		flat = flat.normalized() * MAP_RADIUS
+		global_position.x = flat.x
+		global_position.z = flat.y
+		GameEvents.show_message("The sea is too rough. Swim back!")
 
 func _handle_jump() -> void:
 	if Input.is_action_just_pressed("jump") and is_on_floor() and stamina >= Config.JUMP_DRAIN:
@@ -384,8 +432,8 @@ func _handle_movement(delta: float) -> void:
 	_is_sprinting = wants_sprint and not _sprint_locked and input_dir.length() > 0.1
 	var speed := RUN_SPEED if _is_sprinting else WALK_SPEED
 	var direction := (transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
-	if build_mode:
-		speed *= 0.15
+	if is_swimming():
+		speed *= 0.5
 	if direction:
 		velocity.x = direction.x * speed
 		velocity.z = direction.z * speed
@@ -396,23 +444,43 @@ func _handle_movement(delta: float) -> void:
 func _face_movement_direction() -> void:
 	var flat_velocity := Vector3(velocity.x, 0.0, velocity.z)
 	if flat_velocity.length_squared() > 0.1:
-		visual.rotation.y = lerp_angle(visual.rotation.y, atan2(-velocity.x, -velocity.z), 0.15)
+		var heading := atan2(-velocity.x, -velocity.z) - rotation.y
+		visual.rotation.y = lerp_angle(visual.rotation.y, heading, 0.15)
 
-func _update_animation() -> void:
-	var flat_speed := Vector3(velocity.x, 0.0, velocity.z).length()
-	if flat_speed > 0.5:
-		_play_anim(STATE_WALK)
+## Head bob, sideways lean and landing dip — all in code, so the view never
+## snaps to an animation.
+func _move_camera(delta: float) -> void:
+	var speed := Vector2(velocity.x, velocity.z).length()
+	if is_on_floor():
+		_bob += speed * delta * 1.7
+	_landing = move_toward(_landing, 0.0, delta * 0.8)
+	var amount := clampf(speed / RUN_SPEED, 0.0, 1.0)
+	var sway := Vector3(cos(_bob * 0.5) * 0.045, -absf(sin(_bob * 0.5)) * 0.065, 0) * amount
+	var side := Input.get_axis("move_left", "move_right")
+	camera.rotation.z = lerpf(camera.rotation.z, -side * 0.018, 0.12)
+	if first_person:
+		camera.position = sway - Vector3(0, _landing, 0)
 	else:
-		_play_anim(STATE_IDLE)
+		camera.position = _third_person_spot()
 
-func _handle_orientation_keys() -> void:
-	var step := 0.1
-	var rot := visual.rotation.y
-	if Input.is_action_pressed("upgrade_build"):
-		rot += step
-	if Input.is_action_pressed("cancel_build"):
-		rot -= step
-	visual.rotation.y = rot
+	_hand_swing = move_toward(_hand_swing, 0.0, delta * 2.8)
+	var chop := sin(_hand_swing * PI)
+	_hands.position = Vector3(0.30, -0.27, -0.52) - sway * 0.7 + Vector3(-0.14, 0.05, -0.16) * chop
+	_hands.rotation = Vector3(-1.0 * chop, 0.35 * chop, 0.15 * chop)
+
+## Behind the right shoulder; moves closer when something is in the way.
+func _third_person_spot() -> Vector3:
+	var from := camera_pivot.global_position
+	var to := camera_pivot.to_global(THIRD_PERSON_OFFSET)
+	var hit := get_world_3d().direct_space_state.intersect_ray(
+			PhysicsRayQueryParameters3D.create(from, to, INTERACT_MASK))
+	if hit.is_empty():
+		return THIRD_PERSON_OFFSET
+	var free := from.distance_to(hit.position) / from.distance_to(to)
+	return THIRD_PERSON_OFFSET * maxf(free - 0.08, 0.1)
+
+func _handle_orientation_keys(delta: float) -> void:
+	_build_turn += (1.0 if Input.is_action_pressed("upgrade_build") else 0.0) * delta * 2.5
 
 # --- building ---
 
@@ -442,10 +510,8 @@ func _toggle_build_mode() -> void:
 	build_mode = not build_mode
 	_ghost.visible = build_mode
 	if build_mode:
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		_select_blueprint(blueprint_index)
-	else:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	GameEvents.notify_build_mode(build_mode)
 
 func _update_ghost_target() -> void:
 	_ghost_valid = false
@@ -471,7 +537,7 @@ func _apply_ghost() -> void:
 		return
 	_ghost.visible = true
 	_ghost.global_position = _ghost_target
-	_ghost.rotation.y = visual.rotation.y
+	_ghost.rotation = Vector3(0, _build_turn, 0)
 	if _ghost_affordable:
 		_target_material.albedo_color = Color(0.3, 0.9, 0.4, 0.35)
 	else:
@@ -492,26 +558,33 @@ func _place_blueprint() -> void:
 		"Wall":
 			var building := BUILDING_SCENE.instantiate()
 			building.position = _ghost_target
-			building.rotation.y = visual.rotation.y
+			building.rotation.y = _build_turn
 			parent.add_child(building)
 		"Tent":
 			var tent := TENT_SCENE.instantiate()
 			tent.position = _ghost_target
-			tent.rotation.y = visual.rotation.y
+			tent.rotation.y = _build_turn
 			parent.add_child(tent)
 		"Bonfire":
 			var fire := BONFIRE_SCENE.instantiate()
 			fire.position = _ghost_target
+			fire.rotation.y = _build_turn
 			parent.add_child(fire)
 	GameEvents.show_message("%s placed." % bp["name"])
 
 # --- interact / gather ---
 
-func _handle_interact() -> void:
-	if not Input.is_action_just_pressed("interact"):
+## Swings the tool at whatever is in front of the eyes.
+func _hit() -> void:
+	if _hit_wait > 0.0:
 		return
+	_hit_wait = HIT_COOLDOWN
+	_hand_swing = 1.0
+	visual.chop()
 	var from := camera.global_position
-	var to := from + -camera.global_transform.basis.z * INTERACT_RANGE
+	# In third person the camera stands further back than the eyes.
+	var reach := INTERACT_RANGE + from.distance_to(camera_pivot.global_position)
+	var to := from + -camera.global_transform.basis.z * reach
 	var query := PhysicsRayQueryParameters3D.create(from, to, INTERACT_MASK)
 	var result := get_world_3d().direct_space_state.intersect_ray(query)
 	if result.is_empty():
@@ -523,12 +596,14 @@ func _handle_interact() -> void:
 		collider.upgrade()
 
 func _gather_from(node: Object) -> void:
-	var drops: Dictionary = node.gather(gather_power)
+	var tool: String = node.best_tool()
+	var drops: Dictionary = node.gather(2 if not tool.is_empty() and Inventory.has(tool) else 1)
 	if drops.is_empty():
 		return
+	stamina = maxf(0.0, stamina - Config.GATHER_DRAIN)
 	var gained: PackedStringArray = []
 	for item in drops:
 		if Inventory.add(item, int(drops[item])):
-			gained.append("%d %s" % [int(drops[item]), item])
+			gained.append("+%d %s" % [int(drops[item]), Items.display_name(item)])
 	if not gained.is_empty():
-		GameEvents.show_message("Gathered: %s." % ", ".join(gained))
+		GameEvents.show_message("   ".join(gained))

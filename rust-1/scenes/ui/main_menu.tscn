@@ -1,6 +1,8 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://scripts/ui/main_menu.gd" id="1_menu"]
+
+[ext_resource type="Texture2D" path="res://assets/ui/menu_background.jpg" id="2_bg"]
 
 [node name="MainMenu" type="Control"]
 anchors_preset = 15
@@ -10,13 +12,15 @@ grow_horizontal = 2
 grow_vertical = 2
 script = ExtResource("1_menu")
 
-[node name="Background" type="ColorRect" parent="."]
+[node name="Background" type="TextureRect" parent="."]
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.08, 0.09, 0.1, 1)
+texture = ExtResource("2_bg")
+expand_mode = 1
+stretch_mode = 6
 
 [node name="Center" type="VBoxContainer" parent="."]
 anchors_preset = 8
@@ -35,24 +39,31 @@ theme_override_constants/separation = 20
 [node name="Title" type="Label" parent="Center"]
 text = "RUST SURVIVAL 3D"
 horizontal_alignment = 1
-theme_override_colors/font_color = Color(0.9, 0.35, 0.2, 1)
+theme_override_colors/font_color = Color(1, 0.96, 0.86, 1)
+theme_override_colors/font_outline_color = Color(0.1, 0.09, 0.12, 1)
+theme_override_constants/outline_size = 14
 theme_override_font_sizes/font_size = 48
 
 [node name="Subtitle" type="Label" parent="Center"]
-text = "Godot 4.7 + Blender Assets"
+text = "Gather. Build. Survive the night."
 horizontal_alignment = 1
-theme_override_colors/font_color = Color(0.7, 0.72, 0.75, 1)
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_outline_color = Color(0.1, 0.09, 0.12, 1)
+theme_override_constants/outline_size = 8
 theme_override_font_sizes/font_size = 18
 
 [node name="StartButton" type="Button" parent="Center"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_vertical = 4
-text = "PLAY"
+text = "      PLAY      "
+theme_override_font_sizes/font_size = 28
 
 [node name="Hints" type="Label" parent="Center"]
 text = "WASD: Move | Shift: Sprint | Space: Jump
-Q: Build | H: Upgrade | E: Interact"
+Click: Hit | Q: Build | T: Bag | V: Camera"
 horizontal_alignment = 1
-theme_override_colors/font_color = Color(0.5, 0.52, 0.55, 1)
+theme_override_colors/font_color = Color(1, 1, 1, 0.95)
+theme_override_colors/font_outline_color = Color(0.1, 0.09, 0.12, 1)
+theme_override_constants/outline_size = 6
 theme_override_font_sizes/font_size = 14

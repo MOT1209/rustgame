@@ -4,6 +4,9 @@ extends CanvasLayer
 
 const Items := preload("res://scripts/core/items.gd")
 
+## The counters above the bars; the bag (T) lists everything.
+const COUNTED := ["wood", "stone", "iron", "sulfur", "scrap", "canned_food", "water", "bandage", "syringe"]
+
 var _message_time := 0.0
 
 @onready var health_bar: ProgressBar = $StatsPanel/HealthBar
@@ -11,13 +14,14 @@ var _message_time := 0.0
 @onready var thirst_bar: ProgressBar = $StatsPanel/ThirstBar
 @onready var stamina_bar: ProgressBar = $StatsPanel/StaminaBar
 @onready var temperature_bar: ProgressBar = $StatsPanel/TemperatureBar
-@onready var counts_label: Label = $StatsPanel/CountsLabel
+@onready var counts_label: Label = $CountsLabel
 @onready var message_label: Label = $MessageLabel
 @onready var slot_labels: Array = [
 	$BuildBar/Slot1,
 	$BuildBar/Slot2,
 	$BuildBar/Slot3,
 ]
+@onready var build_bar: Control = $BuildBar
 @onready var inventory_panel: PanelContainer = $InventoryPanel
 @onready var inventory_label: Label = $InventoryPanel/InventoryLabel
 
@@ -32,10 +36,24 @@ func _ready() -> void:
 	GameEvents.player_hunger_changed.connect(_on_hunger)
 	GameEvents.player_vitals_changed.connect(_on_vitals)
 	GameEvents.build_tier_changed.connect(_on_build_tier)
+	GameEvents.build_mode_changed.connect(func(active: bool) -> void: build_bar.visible = active)
+	build_bar.visible = false
+	_style_panels()
 	GameEvents.inventory_changed.connect(_refresh_counts)
 	Inventory.changed.connect(_refresh_counts)
 	_refresh_counts()
 	_on_build_tier("Wall")
+
+func _style_panels() -> void:
+	var dark := StyleBoxFlat.new()
+	dark.bg_color = Color(0.07, 0.08, 0.10, 0.62)
+	dark.set_corner_radius_all(6)
+	dark.set_content_margin_all(10)
+	$StatsBack.add_theme_stylebox_override("panel", dark)
+	inventory_panel.add_theme_stylebox_override("panel", dark)
+	for label: Label in [message_label, $HintLabel, $Crosshair, counts_label] + slot_labels:
+		label.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.08, 0.85))
+		label.add_theme_constant_override("outline_size", 5)
 
 func _style_bar(bar: ProgressBar, color: Color, caption: String) -> void:
 	var bg := StyleBoxFlat.new()
@@ -95,12 +113,11 @@ func _on_build_tier(tier: String) -> void:
 			label.modulate = Color(1, 1, 1, 0.75)
 
 func _refresh_counts() -> void:
-	counts_label.text = "Wood %d   Stone %d   Food %d   Water %d   Bandage %d   Medkit %d   (%d/%d slots)" % [
-		Inventory.count("wood"), Inventory.count("stone"),
-		Inventory.count("food"), Inventory.count("water"),
-		Inventory.count("bandage"), Inventory.count("medkit"),
-		Inventory.used_slots(), Inventory.capacity,
-	]
+	var parts: PackedStringArray = []
+	for item in COUNTED:
+		if Inventory.count(item) > 0:
+			parts.append("%s %d" % [Items.display_name(item), Inventory.count(item)])
+	counts_label.text = "   ".join(parts)
 	if inventory_panel.visible:
 		_refresh_inventory_panel()
 

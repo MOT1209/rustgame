@@ -59,6 +59,9 @@ func _run() -> void:
 	await _test_death()
 	await _test_stamina()
 	await _test_world_edge()
+	await _test_gather_by_hand()
+	await _test_enter_cabin()
+	await _test_same_world()
 	await _test_night()
 
 	print("")
@@ -180,11 +183,83 @@ func _test_death() -> void:
 
 
 func _test_world_edge() -> void:
-	_player.global_position = Vector3(500, 0, 500)  # beyond the terrain
+	_player.global_position = Vector3(500, 0, 500)  # far out at sea
 	await _frames(300)
-	_check(_player.global_position.y > -60.0 and absf(_player.global_position.x) < 100.0,
-			"falling off the map brings the player back (y %.0f)" % _player.global_position.y)
-	_no_errors("falling off the map")
+	var at: Vector3 = _player.global_position
+	_check(Vector2(at.x, at.z).length() < 170.0 and at.y > -2.0, "the sea keeps the player on the map, swimming %s" % at)
+	_no_errors("swimming")
+	_player.global_position = _player._spawn_pos
+	await _frames(20)
+	_check(_player.is_on_floor(), "the player stands on the ground at the camp")
+
+
+## Looks straight at a tree and hits it, like a player would.
+func _test_gather_by_hand() -> void:
+	_inv.reset()
+	var tree: Node3D
+	for child in _world.get_children():
+		if child.has_method("gather") and child.kind == 0:
+			tree = child
+			break
+	for view in [true, false]:
+		_player.first_person = view
+		_player.global_position = tree.global_position + Vector3(0.0 if view else -0.65, 0.3, 2.4)
+		_player.rotation.y = 0.0
+		_player.camera_pivot.rotation.x = 0.0
+		await _frames(30)
+		var before: int = _inv.count("wood")
+		await _press("interact")
+		_check(_inv.count("wood") > before, "hitting a tree gives wood (%s person)" % ("first" if view else "third"))
+	await _press("toggle_camera")
+	_check(_player.first_person, "V changes the camera")
+	_player.global_position = _player._spawn_pos
+	_no_errors("gathering")
+
+
+## The houses are real rooms: walk in through the open door.
+func _test_enter_cabin() -> void:
+	var cabin: Node3D = _world.get_node("Cabin")
+	_player.global_position = cabin.to_global(Vector3(0.95, 0.6, 5.0))
+	_player.rotation.y = cabin.rotation.y
+	await _frames(15)
+	Input.action_press("move_forward")
+	await _frames(60)
+	Input.action_release("move_forward")
+	var inside: Vector3 = cabin.to_local(_player.global_position)
+	_check(inside.z < 1.5 and absf(inside.x) < 3.0, "the player can walk into a cabin %s" % inside)
+	# The station forecourt can be walked onto as well.
+	var station: Node3D = _world.get_node("PetrolStation")
+	_player.global_position = station.to_global(Vector3(-6.0, 0.5, 9.0))
+	_player.rotation.y = station.rotation.y
+	await _frames(15)
+	Input.action_press("move_forward")
+	await _frames(60)
+	Input.action_release("move_forward")
+	var on_pad: Vector3 = station.to_local(_player.global_position)
+	_check(on_pad.z < 6.0, "the player can walk onto the station %s" % on_pad)
+	_player.global_position = _player._spawn_pos
+	await _frames(5)
+	_no_errors("the landmarks")
+
+
+## Same seed, same world — the save files will depend on it.
+func _test_same_world() -> void:
+	var second: Node = load("res://scenes/world/world.tscn").instantiate()
+	root.add_child(second)
+	var spots := [[], []]
+	for i in 2:
+		for child in [_world, second][i].get_children():
+			if child.has_method("gather"):
+				spots[i].append(child.position.snapped(Vector3.ONE * 0.01))
+	second.queue_free()
+	await _frames(2)
+	var missing := 0
+	for spot in spots[0]:
+		if not spots[1].has(spot):
+			missing += 1
+	_check(spots[1].size() >= 200 and missing == 0, "the same seed builds the same world (%d nodes)" % spots[1].size())
+	_player.global_position = _player._spawn_pos
+	_no_errors("a second world")
 
 
 func _test_stamina() -> void:
