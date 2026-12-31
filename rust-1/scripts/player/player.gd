@@ -42,6 +42,9 @@ var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var builder: Builder
 ## True while a menu is open: the player stands still.
 var input_locked := false
+## The phone's stick: x to the right, y back, length up to 1.
+var stick := Vector2.ZERO
+var _attacking := false
 
 var health := MAX_HEALTH
 var hunger := MAX_HUNGER
@@ -137,6 +140,9 @@ func hold(item: String) -> void:
 	for part: MeshInstance3D in _held_node.find_children("*", "MeshInstance3D", true, false) + ([_held_node] if _held_node is MeshInstance3D else []):
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
+func held_item() -> String:
+	return _held if not _held.is_empty() else "stone"
+
 func swing(item: String) -> void:
 	hold(item)
 	_hand_swing = 1.0
@@ -159,18 +165,25 @@ func place_at(pos: Vector3) -> void:
 	velocity = Vector3.ZERO
 
 func _look(event: InputEventMouseMotion) -> void:
-	rotate_y(-event.relative.x * MOUSE_SENSITIVITY)
-	camera_pivot.rotate_x(-event.relative.y * MOUSE_SENSITIVITY)
+	turn_view(event.relative * MOUSE_SENSITIVITY * Controls.mouse_speed)
+
+## Turns the head: x to the right, y down, in radians.
+func turn_view(by: Vector2) -> void:
+	rotate_y(-by.x)
+	camera_pivot.rotate_x(-by.y)
 	camera_pivot.rotation.x = clampf(camera_pivot.rotation.x, -PITCH_LIMIT, PITCH_LIMIT)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if input_locked:
+	if event.is_action_released("attack"):
+		_attacking = false
+	# A finger also sends mouse events; TouchControls already handles it.
+	if input_locked or (event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION):
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		_look(event)
 		return
-	var click: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
-	if click and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	var click := event.is_action_pressed("attack")
+	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif event.is_action_pressed("toggle_camera"):
 		first_person = not first_person
@@ -181,6 +194,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif builder.active:
 		_build_input(event, click)
 	elif click:
+		_attacking = true
 		_hit()
 	elif event.is_action_pressed("interact"):
 		_interact()
@@ -198,10 +212,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _build_input(event: InputEvent, click: bool) -> void:
 	if click:
 		builder.place()
-	elif event.is_action_pressed("cancel_build"):
-		builder.stop()
-		hold("")
-	elif event.is_action_pressed("drink_water"):  # R turns the piece here
+	elif event.is_action_pressed("turn_piece"):
 		builder.turn()
 	else:
 		for i in Builder.BAR.size():
@@ -226,6 +237,10 @@ func _physics_process(delta: float) -> void:
 	visual.animate(Vector2(velocity.x, velocity.z).length(), is_on_floor(), delta)
 	_move_camera(delta)
 	_hit_wait = maxf(0.0, _hit_wait - delta)
+	if input_locked or builder.active:
+		_attacking = false
+	elif _attacking:
+		_hit()  # the button is held down
 
 # --- survival ---
 
@@ -291,7 +306,7 @@ func _warn_about(events: Array) -> void:
 			Survival.STATE_THIRSTY:
 				GameEvents.show_message("أنت عطشان. اضغط R لتشرب")
 			Survival.STATE_HUNGRY:
-				GameEvents.show_message("أنت جائع. اضغط T لتأكل")
+				GameEvents.show_message("أنت جائع. اضغط %s لتأكل" % Controls.hint("eat_food"))
 			Survival.STATE_DEHYDRATED, Survival.STATE_STARVING, Survival.STATE_CRITICAL:
 				GameEvents.show_message("ابحث عن طعام وماء فورًا!")
 
@@ -431,7 +446,7 @@ func _handle_jump() -> void:
 		stamina -= Config.JUMP_DRAIN
 
 func _handle_movement(delta: float) -> void:
-	var input_dir := Vector2.ZERO if input_locked else Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var input_dir := Vector2.ZERO if input_locked else (Input.get_vector("move_left", "move_right", "move_forward", "move_back") + stick).limit_length()
 	var wants_sprint := Input.is_action_pressed("sprint")
 	if not wants_sprint:
 		_sprint_locked = false
@@ -439,7 +454,7 @@ func _handle_movement(delta: float) -> void:
 		_sprint_locked = true
 	_is_sprinting = wants_sprint and not _sprint_locked and input_dir.length() > 0.1
 	var speed := RUN_SPEED if _is_sprinting else WALK_SPEED
-	var direction := (transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)).normalized()
+	var direction := (transform.basis * Vector3(input_dir.x, 0.0, input_dir.y))  # half a push walks slowly
 	if is_swimming():
 		speed *= 0.5
 	if direction:
@@ -464,7 +479,7 @@ func _move_camera(delta: float) -> void:
 	_landing = move_toward(_landing, 0.0, delta * 0.8)
 	var amount := clampf(speed / RUN_SPEED, 0.0, 1.0)
 	var sway := Vector3(cos(_bob * 0.5) * 0.045, -absf(sin(_bob * 0.5)) * 0.065, 0) * amount
-	var side := Input.get_axis("move_left", "move_right")
+	var side := clampf(Input.get_axis("move_left", "move_right") + stick.x, -1.0, 1.0)
 	camera.rotation.z = lerpf(camera.rotation.z, -side * 0.018, 0.12)
 	if first_person:
 		camera.position = sway - Vector3(0, _landing, 0)
@@ -521,7 +536,7 @@ func _hit() -> void:
 	else:
 		swing(_held)
 
-## F: doors, boxes and the cupboard; anything else is a hit.
+## Doors, boxes and the cupboard; anything else is a hit.
 func _interact() -> void:
 	var node := builder.target()
 	if node != null and node.has_method("interact") and not node.prompt().is_empty():

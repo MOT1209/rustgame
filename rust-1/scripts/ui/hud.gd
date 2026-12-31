@@ -2,6 +2,7 @@ extends CanvasLayer
 ## The game screen: vital bars, materials, messages, build bar, upgrade panel.
 ## Driven by GameEvents only.
 
+const TouchControls := preload("res://scripts/ui/touch_controls.gd")
 const Builder := preload("res://scripts/player/builder.gd")
 
 const COUNTED := ["wood", "stone", "iron", "cloth", "frag"]
@@ -21,6 +22,7 @@ var _keys: Label
 var _vitals: Control
 var _prompt: Label
 var _chips: Control
+var _build_keys: Label
 var _hint: Panel
 var _hint_text: Label
 var _cards: Dictionary = {}
@@ -47,8 +49,11 @@ func _ready() -> void:
 	GameEvents.build_hint_changed.connect(_on_build_hint)
 	GameEvents.target_changed.connect(_on_target)
 	Inventory.changed.connect(_refresh_counts)
+	Controls.changed.connect(_fit_controls)
+	get_viewport().size_changed.connect(_fit_controls)
 	_refresh_counts()
 	_on_piece_selected("wall")
+	_fit_controls()
 
 
 func _process(delta: float) -> void:
@@ -100,7 +105,7 @@ func _build_texts() -> void:
 	_chips = UiKit.anchor(self, 1.0, 0.0)
 
 	var corner := UiKit.anchor(self, 1.0, 1.0)
-	_keys = UiKit.label(corner, "C تصنيع   E حقيبة   Q بناء   F تفاعل\nT أكل   R شرب   B علاج   V كاميرا   Esc قائمة",
+	_keys = UiKit.label(corner, "",
 			Rect2(-460, -64, 446, 52), 14, Color(1, 1, 1, 0.85), HORIZONTAL_ALIGNMENT_RIGHT, false, 6)
 
 	var top := UiKit.anchor(self, 0.5, 0.0)
@@ -124,7 +129,7 @@ func _build_build_bar() -> void:
 		UiKit.panel(card, Rect2(CARD - 32, 6, 20, 20), UiKit.style(Color(1, 1, 1, 0.16), 5))
 		UiKit.label(card, str(i + 1), Rect2(CARD - 32, 5, 20, 20), 12)
 		_cards[id] = card
-	UiKit.label(build_bar, "R تدوير      Q خروج من البناء", Rect2(-220, -204, 440, 28), 14, Color.WHITE,
+	_build_keys = UiKit.label(build_bar, "", Rect2(-220, -204, 440, 28), 14, Color.WHITE,
 			HORIZONTAL_ALIGNMENT_CENTER, false, 6)
 
 
@@ -139,9 +144,51 @@ func _on_message(text: String) -> void:
 ## The build bar needs the bottom edge: the vitals move up.
 func _on_build_mode(on: bool) -> void:
 	build_bar.visible = on
-	_keys.visible = not on
-	_vitals.offset_top = -168.0 if on else 0.0
+	_fit_controls()
+
+
+## Keys: the vitals stand at the bottom and the keys are written on the screen.
+## Phone: the thumbs need the bottom, so the vitals move to the top.
+func _fit_controls() -> void:
+	var touch: bool = Controls.touch
+	var building := build_bar.visible
+	var area := TouchControls.area_of(self)
+	_vitals.anchor_top = 0.0 if touch else 1.0
+	_vitals.anchor_bottom = _vitals.anchor_top
+	_vitals.offset_left = area.position.x if touch else 0.0
+	_vitals.offset_right = _vitals.offset_left
+	_vitals.offset_top = 162.0 if touch else (-168.0 if building else 0.0)
 	_vitals.offset_bottom = _vitals.offset_top
+	_day.get_parent().offset_left = area.position.x + 250.0 if touch else 0.0
+	_chips.offset_top = 92.0 if touch else 0.0
+	_keys.visible = not building and not touch
+	_build_keys.visible = not touch
+	upgrade_panel.visible = not touch
+	# Between the stick and the round buttons.
+	var wide := get_viewport().get_visible_rect().size.x
+	var fits := clampf((wide - 700.0) / (Builder.BAR.size() * CARD + 20.0), 0.45, 1.0) if touch else 1.0
+	build_bar.scale = Vector2(fits, fits)
+	for id in _cards:
+		var labels: Array = _cards[id].find_children("*", "Label", false, false)
+		labels[0].add_theme_font_size_override("font_size", 18 if touch else 14)
+		labels[1].add_theme_font_size_override("font_size", 17 if touch else 13)
+		labels[2].visible = not touch  # the number key
+		_cards[id].get_child(3).visible = not touch
+	var k := func(action: String) -> String: return Controls.key_name(action)
+	_keys.text = "%s تصنيع   %s حقيبة   %s بناء   %s تفاعل\n%s أكل   %s شرب   %s علاج   %s كاميرا   Esc قائمة" % [
+			k.call("craft_menu"), k.call("inventory"), k.call("build_open"), k.call("interact"),
+			k.call("eat_food"), k.call("drink_water"), k.call("heal"), k.call("toggle_camera")]
+	_build_keys.text = "%s تدوير      %s خروج من البناء" % [k.call("turn_piece"), k.call("build_open")]
+	_drawn = ""
+
+
+## The piece on the build bar under a finger, or "".
+func piece_at(point: Vector2) -> String:
+	if build_bar.visible:
+		for id in _cards:
+			if _cards[id].get_global_rect().has_point(point):
+				return id
+	return ""
 
 
 func _on_vitals(thirst: float, stamina: float, temperature: float) -> void:
@@ -184,7 +231,8 @@ func _refresh_counts() -> void:
 
 func _draw_target() -> void:
 	var node: Node3D = _target if is_instance_valid(_target) else null
-	_prompt.text = node.prompt() if node != null and node.has_method("prompt") else ""
+	var prompt: String = node.prompt() if node != null and node.has_method("prompt") else ""
+	_prompt.text = prompt if prompt.is_empty() or Controls.touch else "%s — %s" % [Controls.key_name("interact"), prompt]
 	var piece := node if node != null and node.has_method("set_tier") else null
 	# Redraw only when something on it changed.
 	var state := "" if piece == null else "%s/%s/%d/%s/%s" % [piece.get_instance_id(), piece.tier, piece.health,
@@ -201,7 +249,10 @@ func _draw_target() -> void:
 	UiKit.panel(_tag, Rect2(-95, -112, 190, 12), UiKit.style(Color(1, 1, 1, 0.15), 6))
 	UiKit.panel(_tag, Rect2(-95, -112, 190 * clampf(piece.health / piece.max_health, 0.04, 1.0), 12), UiKit.style(Color(0.40, 0.80, 0.42), 6))
 	if _has_hammer:
-		UiKit.label(_tag, "H ترقية أو إصلاح      X هدم", Rect2(-150, -88, 300, 26), 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, false, 6)
+		var text := "%s ترقية أو إصلاح      %s هدم" % [Controls.key_name("upgrade_build"), Controls.key_name("demolish")]
+		if Controls.touch:
+			text = _next_step(piece)[0]
+		UiKit.label(_tag, text, Rect2(-150, -88, 300, 26), 19 if Controls.touch else 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, false, 6)
 		_draw_upgrades(piece)
 
 
@@ -222,11 +273,20 @@ func _draw_upgrades(piece: Node3D) -> void:
 		var note := "مبني" if i < now else ("المستوى الحالي" if i == now else Texts.cost(cost))
 		UiKit.label(row, note, Rect2(80, 34, 142, 24), 13, UiKit.GOOD if i <= now or _can_pay(cost) else UiKit.BAD, HORIZONTAL_ALIGNMENT_RIGHT)
 		UiKit.label(row, "صحة\n%d" % int(BuildRules.max_health(id)), Rect2(6, 0, 66, 64), 13, UiKit.SOFT)
+	var step := _next_step(piece)
+	UiKit.panel(root, Rect2(34, 142, 292, 46), UiKit.style(Color(1, 1, 1, 0.12), 12))
+	UiKit.label(root, step[0], Rect2(34, 141, 292, 46), 16, UiKit.GOOD if step[1] else UiKit.BAD, HORIZONTAL_ALIGNMENT_CENTER, true)
+
+
+## What the hammer would do now: [text, can be paid].
+func _next_step(piece: Node3D) -> Array:
+	var now := BuildRules.tier_index(piece.tier)
+	var key := "" if Controls.touch else Controls.key_name("upgrade_build") + " "
 	var text := "هذا أقوى مستوى"
 	var good := true
 	if piece.health < piece.max_health:
 		var cost := BuildRules.repair_cost(piece.tier)
-		text = "H إصلاح مجاني" if cost.is_empty() else "H إصلاح: %s" % Texts.cost(cost)
+		text = key + "إصلاح مجاني" if cost.is_empty() else key + "إصلاح: %s" % Texts.cost(cost)
 		good = _can_pay(cost)
 	elif now + 1 < BuildRules.tiers().size():
 		var missing := {}
@@ -235,9 +295,10 @@ func _draw_upgrades(piece: Node3D) -> void:
 			if Inventory.count(item) < cost[item]:
 				missing[item] = cost[item] - Inventory.count(item)
 		good = missing.is_empty()
-		text = "H ترقية الآن" if good else "ينقصك %s" % Texts.cost(missing)
-	UiKit.panel(root, Rect2(34, 142, 292, 46), UiKit.style(Color(1, 1, 1, 0.12), 12))
-	UiKit.label(root, text, Rect2(34, 141, 292, 46), 16, UiKit.GOOD if good else UiKit.BAD, HORIZONTAL_ALIGNMENT_CENTER, true)
+		text = "ينقصك %s" % Texts.cost(missing)
+		if good:
+			text = "الترقية: %s" % Texts.cost(cost) if Controls.touch else key + "ترقية الآن"
+	return [text, good]
 
 
 func _can_pay(cost: Dictionary) -> bool:

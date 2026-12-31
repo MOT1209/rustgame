@@ -43,6 +43,9 @@ func _ready() -> void:
 	_root = UiKit.anchor(self, 0.5, 0.5)
 	_job_tag = UiKit.label(UiKit.anchor(self, 1.0, 0.0), "", Rect2(-330, 48, 314, 30), 15, UiKit.ACCENT,
 			HORIZONTAL_ALIGNMENT_RIGHT, true, 7)
+	var move_tag := func() -> void: _job_tag.get_parent().offset_top = 84.0 if Controls.touch else 0.0
+	Controls.changed.connect(move_tag)
+	move_tag.call()
 	Inventory.changed.connect(func() -> void: _dirty = true)
 	GameEvents.storage_opened.connect(_on_storage_opened)
 
@@ -116,9 +119,9 @@ func _draw() -> void:
 	var at := -SIZE * 0.5
 	var frame := UiKit.panel(_root, Rect2(at, SIZE), UiKit.style(UiKit.PANEL, 16, UiKit.LINE, 2))
 	frame.mouse_filter = Control.MOUSE_FILTER_STOP
-	UiKit.button(frame, Rect2(16, 20, 34, 34), UiKit.style(Color(1, 1, 1, 0.08), 17), close, "×", 20)
+	UiKit.button(frame, Rect2(8, 8, 66, 58), UiKit.style(Color(1, 1, 1, 0.10), 14), close, "×", 28)
 	if mode == "storage":
-		UiKit.label(frame, _box.title(), Rect2(60, 14, 420, 46), 24, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+		UiKit.label(frame, _box.title(), Rect2(80, 14, 420, 46), 24, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
 		UiKit.label(frame, "الحقيبة", Rect2(840, 14, 236, 46), 28, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
 	else:
 		for i in 2:

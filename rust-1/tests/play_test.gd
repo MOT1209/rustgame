@@ -38,6 +38,7 @@ var _world: Node
 var _player: Node
 var _hud: Node
 var _inv: Node
+var _controls: Node
 var BuildRules_: Script
 
 
@@ -49,6 +50,10 @@ func _initialize() -> void:
 func _run() -> void:
 	await process_frame
 	_inv = root.get_node("Inventory")
+	_controls = root.get_node("Controls")
+	_controls.path = "user://play_test_controls.cfg"  # never the player's own keys
+	_controls.reset_keys()
+	_controls.reset_touch()
 	BuildRules_ = load("res://scripts/core/build_rules.gd")
 	SaveSystem.erase(KEY)
 	_world = load("res://scenes/world/world.tscn").instantiate()
@@ -74,8 +79,13 @@ func _run() -> void:
 	await _test_night()
 	await _test_pause()
 	await _test_regrow()
+	await _test_keys()
+	await _test_touch()
+	await _test_touch_building()
+	await _test_arrange()
 	await _test_save_and_continue()
 	await _test_menu()
+	DirAccess.remove_absolute(_controls.path)
 
 	print("")
 	print("%s — %d passed, %d failed." % ["ALL GREEN" if _failed == 0 else "FAILED", _passed, _failed])
@@ -139,7 +149,6 @@ func _test_bag() -> void:
 	_check(_world.menu.mode == "", "the E key closes the bag")
 	await _key(KEY_E)
 	_check(_world.menu.mode == "bag", "the E key opens the bag")
-	_check(InputMap.action_get_events("interact")[0].physical_keycode == KEY_F, "F is the key for doors and boxes")
 	await _press("ui_cancel")
 	_check(_world.menu.mode == "" and not paused and not _player.input_locked, "Esc closes the bag, not the game")
 	await _press("craft_menu")
@@ -254,7 +263,7 @@ func _test_house() -> void:
 	Input.action_release("move_forward")
 	_check(_player.global_position.z > 1.6, "the closed door blocks")
 	await _press("interact")
-	_check(doorway.is_open, "E opens the door")
+	_check(doorway.is_open, "the interact button opens the door")
 
 	# Roof, upgrade, demolish.
 	b.start("roof")
@@ -586,3 +595,274 @@ func _test_night() -> void:
 	_check(_hud.thirst_bar.value > 0.0 and _hud.stamina_bar.value > 0.0 and _hud.temperature_bar.value > 0.0,
 			"the HUD shows thirst, stamina and warmth")
 	_no_errors("the night")
+
+
+# --- the player's own controls ---
+
+func _mouse(button: MouseButton, at := Vector2(5, 5)) -> void:
+	for down in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = button
+		event.pressed = down
+		event.position = root.get_final_transform() * at
+		event.global_position = event.position
+		Input.parse_input_event(event)
+		await _frames(3)
+
+
+func _test_keys() -> void:
+	_check(_controls.event_of("interact").button_index == MOUSE_BUTTON_RIGHT, "the right mouse button interacts")
+	var names := {}
+	for action in _controls.ACTIONS:
+		names[_controls.key_name(action)] = true
+	_check(names.size() == _controls.ACTIONS.size(), "every action starts with a key of its own")
+
+	var menu: Node = load("res://scripts/ui/controls_menu.gd").open_in(_world)
+	menu._on_tab("keys")
+	menu._on_key_pressed("inventory")
+	await _key(KEY_I)
+	_check(_controls.event_of("inventory").physical_keycode == KEY_I and menu.waiting == "", "the bag moves to I")
+	menu._on_key_pressed("jump")
+	await _key(KEY_I)
+	_check(_controls.event_of("jump").physical_keycode == KEY_I and _controls.event_of("inventory").physical_keycode == KEY_SPACE,
+			"a key that is taken swaps the two actions")
+	menu._on_key_pressed("heal")
+	await _key(KEY_5)
+	_check(_controls.event_of("heal").physical_keycode == KEY_B and "محجوزة" in menu.note, "the numbers stay with the build pieces")
+	menu._on_key_pressed("heal")
+	await _key(KEY_ESCAPE)
+	_check(_controls.event_of("heal").physical_keycode == KEY_B and menu.is_inside_tree(), "Esc cancels the choice only")
+	menu._on_key_pressed("heal")
+	await _mouse(MOUSE_BUTTON_MIDDLE)
+	_check(_controls.event_of("heal") is InputEventMouseButton, "a mouse button can be chosen")
+	await _key(KEY_ESCAPE)
+	_check(not is_instance_valid(menu) and not paused, "Esc closes the screen")
+	await _key(KEY_SPACE)
+	_check(_world.menu.mode == "bag", "the new key works in the game")
+	await _key(KEY_SPACE)
+
+	# A new start of the game reads the file.
+	_controls._set_event("jump", _controls._first["jump"])
+	_controls._set_event("inventory", _controls._first["inventory"])
+	_controls.load_file()
+	_check(_controls.event_of("jump").physical_keycode == KEY_I, "the keys are remembered")
+	var file := FileAccess.open(_controls.path, FileAccess.WRITE)
+	file.store_string("[keys]\njump=\"key:69\"\ninventory=\"key:69\"\nheal=\"rubbish\"\n[settings]\nbutton_size=\"big\"\nlayout={\"jump\": 7, \"nothing\": Vector3(1, 1, 1)}\n")
+	file.close()
+	_controls.reset_keys.call_deferred()
+	_controls.load_file()
+	_check(_controls.layout.is_empty() and _controls.button_size == 1.0, "a damaged file changes nothing")
+	await _frames(2)
+	_check(_controls.event_of("jump").physical_keycode == KEY_SPACE, "the first keys come back")
+	_no_errors("the keys")
+
+
+func _finger(index: int, at: Vector2, down: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.position = root.get_final_transform() * at
+	event.pressed = down
+	Input.parse_input_event(event)
+	await _frames(3)
+
+
+func _slide(index: int, at: Vector2, by: Vector2) -> void:
+	var event := InputEventScreenDrag.new()
+	event.index = index
+	event.position = root.get_final_transform() * at
+	event.relative = root.get_final_transform().basis_xform(by)
+	Input.parse_input_event(event)
+	await _frames(2)
+
+
+func _touch_layer() -> Node:
+	for child in _world.get_children():
+		if child.has_method("_push_stick"):
+			return child
+	return null
+
+
+func _button(id: String) -> Vector2:
+	return _touch_layer().buttons[id].position
+
+
+func _tap(id: String) -> void:
+	var at := _button(id)
+	await _finger(5, at, true)
+	await _finger(5, at, false)
+
+
+func _test_touch() -> void:
+	_inv.reset()
+	var touch := _touch_layer()
+	_player.global_position = _player._spawn_pos
+	await _frames(10)
+	_check(not touch.visible, "no phone buttons with a keyboard")
+	await _finger(0, Vector2(700, 200), true)
+	await _finger(0, Vector2(700, 200), false)
+	_check(_controls.touch and touch.visible and not _hud._keys.visible, "the first finger brings the phone buttons")
+	var screen: Rect2 = root.get_visible_rect()
+	for page in ["play", "build"]:
+		var clash := ""
+		for a in _controls.BUTTONS:
+			var one: Dictionary = _controls.spot(a, screen)
+			if not screen.grow(-one["r"] + 0.5).has_point(one["at"]):
+				clash += a + " outside "
+			for b in _controls.BUTTONS:
+				if a < b and _controls.BUTTONS[a]["page"] in ["both", page] and _controls.BUTTONS[b]["page"] in ["both", page]:
+					var two: Dictionary = _controls.spot(b, screen)
+					if one["at"].distance_to(two["at"]) < one["r"] + two["r"]:
+						clash += "%s/%s " % [a, b]
+		_check(clash.is_empty(), "the buttons fit side by side (%s) %s" % [page, clash])
+
+	# Walking: half a push is slower than a full one, and it stops with the finger.
+	var home := _button("stick")
+	var r: float = touch.buttons["stick"].radius
+	await _finger(0, home, true)
+	await _slide(0, home + Vector2(0, -r * 0.5), Vector2(0, -r * 0.5))
+	await _frames(10)
+	var slow := Vector2(_player.velocity.x, _player.velocity.z).length()
+	await _slide(0, home + Vector2(0, -r * 2.0), Vector2(0, -r * 1.5))
+	await _frames(10)
+	var fast := Vector2(_player.velocity.x, _player.velocity.z).length()
+	_check(slow > 1.0 and slow < fast * 0.7 and fast > 4.0, "the stick walks slowly and fast (%.1f, %.1f)" % [slow, fast])
+	await _tap("sprint")
+	await _frames(10)
+	_check(Vector2(_player.velocity.x, _player.velocity.z).length() > 7.0, "one touch keeps running")
+	# A second finger looks around at the same time.
+	var turn: float = _player.rotation.y
+	await _finger(1, Vector2(900, 250), true)
+	await _slide(1, Vector2(1000, 250), Vector2(100, 0))
+	_check(absf(angle_difference(turn, _player.rotation.y)) > 0.2 and _player.stick.length() > 0.9, "the other finger looks around")
+	await _finger(1, Vector2(1000, 250), false)
+	await _finger(0, home, false)
+	await _frames(20)
+	_check(Vector2(_player.velocity.x, _player.velocity.z).length() < 0.2 and not Input.is_action_pressed("sprint"), "without the thumb the player stops")
+
+	# Hitting: holding the button goes on by itself.
+	var tree: Node3D
+	for child in _world.get_children():
+		if child.has_method("gather") and child.kind == 0:
+			tree = child
+			break
+	_player.global_position = tree.global_position + Vector3(0, 0.3, 2.4)
+	_player.rotation.y = 0.0
+	_player.camera_pivot.rotation.x = 0.0
+	await _frames(30)
+	await _tap("attack")
+	var once: int = _inv.count("wood")
+	await _frames(40)
+	_check(once > 0 and _inv.count("wood") == once, "a short touch hits once (%d wood)" % once)
+	await _finger(2, _button("attack"), true)
+	await _frames(70)
+	await _finger(2, _button("attack"), false)
+	_check(_inv.count("wood") >= once * 3, "holding the button keeps hitting (%d wood)" % _inv.count("wood"))
+
+	await _finger(0, home, true)
+	await _slide(0, home + Vector2(0, -r), Vector2(0, -r))
+	await _tap("inventory")
+	_check(_world.menu.mode == "bag" and not touch.visible and _player.stick == Vector2.ZERO, "the bag opens and the walking stops")
+	await _finger(0, home, false)
+	_world.menu.close()
+	await _frames(3)
+	await _tap("pause")
+	_check(paused, "the pause button works")
+	await _press("ui_cancel")
+	await _frames(3)
+	_player.thirst = 40.0
+	_inv.add("water", 1)
+	await _tap("drink_water")
+	_check(_player.thirst > 45.0 and not _inv.has("water"), "the drink button works")
+	_no_errors("the phone buttons")
+
+
+func _test_touch_building() -> void:
+	_inv.add("building_plan")
+	_inv.add("wood", 100)
+	var before: int = _world.pieces().size()
+	await _look_at(Vector3(12, _world.terrain.height_at(12, 15), 15), Vector3(12, _world.terrain.height_at(12, 12), 12))
+	await _tap("build_open")
+	_check(_player.builder.active and _touch_layer().buttons["build_exit"].visible, "the build button starts building")
+	var card: Control = _hud._cards["foundation"]
+	await _finger(3, card.get_global_rect().get_center(), true)
+	await _finger(3, card.get_global_rect().get_center(), false)
+	_check(_player.builder.selected == "foundation", "a finger chooses the piece")
+	var turned: int = _player.builder._turn
+	await _tap("turn_piece")
+	_check(_player.builder._turn != turned, "the turn button works")
+	var fits: bool = _player.builder.reason.is_empty()
+	await _tap("attack")
+	_check(not fits or _world.pieces().size() == before + 1, "the big button places the piece")
+	_check(fits, "there is room for the test %s" % _player.builder.reason)
+	await _tap("build_exit")
+	_check(not _player.builder.active, "the exit button stops building")
+
+	# The hammer buttons only appear in front of a piece.
+	_check(not _touch_layer().buttons["upgrade_build"].visible, "no upgrade button without a hammer")
+	_inv.add("hammer")
+	_inv.add("wood", 300)
+	await _frames(5)
+	_check(_touch_layer().buttons["upgrade_build"].visible, "the hammer brings the upgrade button")
+	var wood: int = _inv.count("wood")
+	await _tap("upgrade_build")
+	_check(_inv.count("wood") == wood - 200, "a touch upgrades the piece")
+	await _tap("demolish")
+	_check(_world.pieces().size() == before + 1, "one touch does not demolish")
+	await _tap("demolish")
+	_check(_world.pieces().size() == before, "the second one does")
+	_no_errors("building with fingers")
+
+
+func _drag_to(menu: Node, id: String, to: Vector2) -> void:
+	var from: Vector2 = menu._shown[id].position
+	for step in 3:
+		var event: InputEventMouse = InputEventMouseMotion.new() if step == 1 else InputEventMouseButton.new()
+		if step != 1:
+			event.button_index = MOUSE_BUTTON_LEFT
+			event.pressed = step == 0
+		event.device = InputEvent.DEVICE_ID_EMULATION
+		event.position = root.get_final_transform() * (from if step == 0 else to)
+		event.global_position = event.position
+		Input.parse_input_event(event)
+		await _frames(2)
+
+
+func _test_arrange() -> void:
+	var menu: Node = load("res://scripts/ui/controls_menu.gd").open_in(_world)
+	menu._on_tab("phone")
+	menu._open_editor()
+	var target := Vector2(700, 100)
+	await _drag_to(menu, "jump", target)
+	_check(_controls.spot("jump", root.get_visible_rect())["at"].distance_to(target) < 2.0, "a button can be dragged")
+	await _drag_to(menu, "jump", menu._shown["attack"].position)
+	_check(_controls.spot("jump", root.get_visible_rect())["at"].distance_to(target) < 2.0 and "مشغول" in menu.note, "but not onto another one")
+	var r: float = _controls.spot("jump", root.get_visible_rect())["r"]
+	menu._resize(0.1)
+	_check(_controls.spot("jump", root.get_visible_rect())["r"] > r, "and it can be made bigger")
+	await _drag_to(menu, "jump", Vector2(5000, -900))
+	var s: Dictionary = _controls.spot("jump", root.get_visible_rect())
+	_check(root.get_visible_rect().encloses(Rect2(s["at"] - Vector2.ONE * s["r"], Vector2.ONE * s["r"] * 2.0).grow(-0.5)), "it can not leave the screen")
+	menu._leave_editor(false)
+	_check(_controls.layout.is_empty(), "cancel keeps the old places")
+	menu._open_editor()
+	await _drag_to(menu, "jump", target)
+	menu._leave_editor(true)
+	menu.close()
+	_controls.layout = {}
+	_controls.load_file()
+	_controls.touch = true
+	_controls.changed.emit()
+	await _frames(5)
+	_check(_button("jump").distance_to(target) < 2.0, "the new place is remembered")
+	_player.global_position = _player._spawn_pos
+	await _frames(20)
+	await _finger(1, target, true)
+	await _frames(3)
+	_check(_player.velocity.y > 1.0, "and the button works there")
+	await _finger(1, target, false)
+	_controls.set_left_handed(true)
+	_check(_controls.spot("stick", root.get_visible_rect())["at"].x > root.get_visible_rect().size.x * 0.5, "left-handed: the stick is on the right")
+	_controls.reset_touch()
+	await _key(KEY_P)
+	_check(not _controls.touch, "a real key hides the phone buttons")
+	_no_errors("arranging the buttons")

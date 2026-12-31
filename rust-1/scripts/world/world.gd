@@ -9,6 +9,7 @@ const GRASS_SHADER := preload("res://shaders/grass.gdshader")
 const ResourceNode := preload("res://scripts/world/resource_node.gd")
 const WorldSave := preload("res://scripts/world/world_save.gd")
 const GameMenu := preload("res://scripts/ui/game_menu.gd")
+const TouchControls := preload("res://scripts/ui/touch_controls.gd")
 const PauseMenu := preload("res://scripts/ui/pause_menu.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 const Config := preload("res://scripts/core/config.gd")
@@ -97,8 +98,9 @@ func _ready() -> void:
 	menu = GameMenu.new()
 	add_child(menu)
 	add_child(PauseMenu.new())
+	add_child(TouchControls.new())
 	if saved.is_empty():
-		GameEvents.show_message("انجُ! اجمع الخشب والحجر، ثم افتح التصنيع بزر C")
+		GameEvents.show_message("اجمع الخشب والحجر، ثم اضغط %s للتصنيع" % Controls.hint("craft_menu"))
 	else:
 		WorldSave.restore(self, saved)
 		GameEvents.show_message("أهلًا بعودتك! اليوم %d" % day)

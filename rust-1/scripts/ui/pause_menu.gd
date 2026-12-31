@@ -1,6 +1,7 @@
 extends CanvasLayer
 ## Esc: pauses the game. Continue, or save and go back to the main menu.
 
+const ControlsMenu := preload("res://scripts/ui/controls_menu.gd")
 const MENU_SCENE := "res://scenes/ui/main_menu.tscn"
 
 var _status: Label
@@ -27,6 +28,7 @@ func _ready() -> void:
 	title.add_theme_font_size_override("font_size", 40)
 	box.add_child(title)
 	_resume = _button(box, "متابعة", close)
+	_button(box, "خصّص تحكمك", func() -> void: ControlsMenu.open_in(self))
 	_button(box, "حفظ وخروج إلى القائمة", _on_quit)
 	_status = Label.new()
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

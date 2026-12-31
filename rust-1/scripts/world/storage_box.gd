@@ -24,7 +24,7 @@ func title() -> String:
 
 
 func prompt() -> String:
-	return "F  فتح الصندوق"
+	return "فتح الصندوق"
 
 
 func interact() -> void:

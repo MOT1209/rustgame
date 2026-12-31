@@ -90,14 +90,14 @@ func set_open(open: bool, at_once := false) -> void:
 		create_tween().tween_property(_hinge, "rotation:y", angle, 0.25)
 
 
-## The text at the crosshair ("" = nothing to do with F).
+## The text at the crosshair ("" = nothing to interact with).
 func prompt() -> String:
 	if storage != null:
-		return "F  فتح الخزانة"
+		return "فتح الخزانة"
 	if piece_id() == "door":
 		if not has_door:
-			return "F  تعليق باب خشبي"
-		return "F  إغلاق الباب" if is_open else "F  فتح الباب"
+			return "تعليق باب خشبي"
+		return "إغلاق الباب" if is_open else "فتح الباب"
 	return ""
 
 
