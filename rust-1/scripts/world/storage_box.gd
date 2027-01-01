@@ -1,10 +1,9 @@
 extends StaticBody3D
 ## A wooden box with 12 slots.
 
-const Storage := preload("res://scripts/core/storage_inventory.gd")
 const Items := preload("res://scripts/core/items.gd")
 
-var storage: StorageInventory = Storage.new([], Items.registry(), 12)
+var storage := SlotInventory.new(12, Items.registry())
 
 
 func _ready() -> void:

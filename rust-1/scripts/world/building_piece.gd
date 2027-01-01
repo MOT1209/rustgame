@@ -2,7 +2,6 @@ extends StaticBody3D
 ## One piece of a house in the world. Where it may stand is decided by
 ## BuildRules; this node shows it, blocks the way and swings the door.
 
-const Storage := preload("res://scripts/core/storage_inventory.gd")
 const Items := preload("res://scripts/core/items.gd")
 
 var entry: Dictionary = {}
@@ -12,7 +11,7 @@ var max_health := 10.0
 var has_door := false
 var is_open := false
 ## Only the cupboard has one.
-var storage: StorageInventory
+var storage: SlotInventory
 
 var _mesh: MeshInstance3D
 var _hinge: Node3D
@@ -25,7 +24,7 @@ func setup(slot: Dictionary, start_tier := "Twig") -> void:
 	collision_mask = 0
 	transform = BuildRules.transform_of(slot)
 	if slot["piece"] == "cupboard":
-		storage = Storage.new([], Items.registry(), 12)
+		storage = SlotInventory.new(12, Items.registry())
 
 
 func _ready() -> void:

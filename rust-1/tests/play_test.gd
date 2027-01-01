@@ -81,6 +81,8 @@ func _run() -> void:
 	await _test_stamina()
 	await _test_world_edge()
 	await _test_gather_by_hand()
+	await _test_belt()
+	await _test_drag()
 	await _test_enter_cabin()
 	await _test_same_world()
 	await _test_night()
@@ -211,6 +213,21 @@ func _look_at(from: Vector3, at: Vector3) -> void:
 	await _frames(4)
 
 
+## Holds the right mouse button, moves the mouse and lets go.
+func _wheel(by: Vector2) -> void:
+	var event := InputEventAction.new()
+	event.action = "interact"
+	event.pressed = true
+	Input.parse_input_event(event)
+	await _frames(2)
+	_check(_player.builder.wheel.visible, "the wheel is open")
+	_player.builder.wheel.push(by)
+	event = InputEventAction.new()
+	event.action = "interact"
+	Input.parse_input_event(event)
+	await _frames(2)
+
+
 ## Builds a real house with the plan, by looking and clicking.
 func _test_house() -> void:
 	var b: Node = _player.builder
@@ -220,14 +237,18 @@ func _test_house() -> void:
 	_inv.add("building_plan")
 	_inv.add("hammer")
 	_inv.add("wood", 1000)
+	_player.choose(-1)
 	await _press("build_open")
-	_check(b.active and _hud.build_bar.visible, "Q opens the build bar")
-	await _press("build_slot_2")
-	_check(b.selected == "wall", "2 selects the wall")
+	_check(b.active and _player.hand() == "building_plan", "Q takes the plan into the hand")
+	await _press("build_open")
+	_check(not b.active and _player.hand() == "", "Q again puts it away")
+	await _press("build_open")
+	await _wheel(Vector2(90, -90))
+	_check(b.selected == "wall", "the wheel selects the wall (%s)" % b.selected)
 	var ground: float = _world.terrain.height_at(0, 0)
 	await _look_at(Vector3(0, ground + 0.1, 4.5), Vector3(0, ground, 0))
 	_check(not b.place(), "no wall without a foundation")
-	await _press("build_slot_1")
+	await _wheel(Vector2(0, -90))
 	_check(b.place(), "a foundation (%s)" % b.reason)
 	_check(_inv.count("wood") == 990, "it costs 10 wood")
 	var base: float = _world.rules.slots["f/0/0"]["base"]
@@ -307,11 +328,11 @@ func _test_storage() -> void:
 	_player.global_position = Vector3(3, base + 0.1, 0.8)
 	cupboard.interact()
 	_check(_world.menu.mode == "storage", "E opens the cupboard")
-	_world.menu.put_in("wood")
+	_world.menu.slot_clicked(_inv.bag(), _inv.bag().find("wood"))
 	_check(cupboard.storage.count("wood") == 400 and _inv.count("wood") == 0, "a click stores the wood")
-	_world.menu.take_out("wood")
+	_world.menu.slot_clicked(cupboard.storage, cupboard.storage.find("wood"))
 	_check(_inv.count("wood") == 400, "a click takes it back")
-	_world.menu.put_in("wood")
+	_world.menu.slot_clicked(_inv.bag(), _inv.bag().find("wood"))
 	_world.menu.close()
 
 	# Upkeep: paid from the cupboard; without it the house decays.
@@ -332,7 +353,7 @@ func _test_storage() -> void:
 	# Placing a crafted box from the bag.
 	_inv.add("wooden_box")
 	_world.menu.open("bag")
-	_world.menu._on_bag_card("wooden_box")
+	_world.menu.slot_clicked(_inv.bag(), _inv.bag().find("wooden_box"))
 	_world.menu.use_picked()
 	await _look_at(Vector3(-8, _world.terrain.height_at(-8, 6) + 0.1, 6), Vector3(-8, _world.terrain.height_at(-8, 3), 3))
 	_check(_player.builder.place() and not _inv.has("wooden_box"), "the box is placed (%s)" % _player.builder.reason)
@@ -363,9 +384,9 @@ func _test_nothing_lost() -> void:
 			tree = node
 			break
 	_inv.reset()
-	_inv.add("wood", 995)
+	_inv.add("wood", 29995)
 	_player._gather_from(tree)
-	_check(_inv.count("wood") == 1000 and tree.hits_left == 4, "the stack is filled up (%d)" % _inv.count("wood"))
+	_check(_inv.count("wood") == 30000 and tree.hits_left == 4, "the stack is filled up (%d)" % _inv.count("wood"))
 	_player._gather_from(tree)
 	_check(tree.hits_left == 4, "a full bag does not use up the tree")
 
@@ -373,7 +394,7 @@ func _test_nothing_lost() -> void:
 	var at := Vector2i(3, -2)
 	var base: float = _world.terrain.height_at(9, -6) + 2.0
 	_inv.reset()
-	_inv.add("wood", 800)
+	_inv.add("wood", 29800)
 	var ground: Node = _world.add_piece(BuildRules_.entry("foundation", at, 0, 0, base))
 	var cupboard: Node = _world.add_piece(BuildRules_.entry("cupboard", at, 0, 0, base))
 	cupboard.storage.add("wood", 500)
@@ -388,7 +409,7 @@ func _test_nothing_lost() -> void:
 		if not node in before:
 			spare = node
 			wood += node.storage.count("wood")
-	_check(_inv.count("wood") == 1000 and wood == 1300, "what does not fit into the bag lies in a box (%d)" % wood)
+	_check(_inv.count("wood") == 30000 and wood == 30300, "what does not fit into the bag lies in a box (%d)" % wood)
 	_check(absf(box.position.y - _world.terrain.height_at(10, -5)) < 0.3, "a box falls with its floor (%.1f)" % box.position.y)
 	box.free()
 	if spare:
@@ -418,7 +439,7 @@ func _test_messages() -> void:
 	_player.thirst = 60.01
 	_said.clear()
 	_player._tick_survival(1.0)
-	_check("«شرب»" in " ".join(_said), "and the button on a phone")
+	_check("الشريط" in " ".join(_said), "and the belt on a phone")
 	var texts: Script = load("res://scripts/ui/texts.gd")  # needs the autoloads, like world.gd
 	_check("«بناء»" in texts.about("building_plan") and not "{" in texts.about("hammer"), "the item texts do the same")
 	_controls.touch = false
@@ -528,6 +549,114 @@ func _test_gather_by_hand() -> void:
 	_no_errors("gathering")
 
 
+func _test_belt() -> void:
+	_inv.reset()
+	_player.choose(-1)
+	_inv.add("stone_hatchet")
+	_inv.add("canned_food", 2)
+	_inv.add("bandage", 2)
+	await _key(KEY_1)
+	_check(_player.hand() == "stone_hatchet" and _player._held == "stone_hatchet", "1 takes the hatchet into the hand")
+	_check(_hud._in_hand.text == "فأس حجري", "its name stands above the belt")
+	var tree: Node
+	for node in _world._live_nodes.values():
+		if node.kind == 0 and node.hits_left == 5:
+			tree = node
+			break
+	_player._gather_from(tree)
+	_check(_inv.count("wood") == 24, "the hatchet in the hand doubles the wood")
+	await _key(KEY_1)
+	_check(_player.hand() == "", "1 again puts it away")
+	_said.clear()
+	_player._told_about_tools = false
+	_player._gather_from(tree)
+	_check(_inv.count("wood") == 36 and "أمسك" in _said[-1], "in the bag it does not, and the game says so")
+	_player._hit_wait = 0.0
+	_player.hunger = 40.0
+	await _key(KEY_2)
+	await _press("attack")
+	_check(_player.hunger > 60.0 and _inv.count("canned_food") == 1, "the hit button eats what is in the hand")
+	await _frames(40)
+	_player.hunger = 100.0
+	_player.thirst = 100.0
+	await _press("attack")
+	_check(_inv.count("canned_food") == 1, "nothing is wasted when full")
+	for i in 2:
+		var event := InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_WHEEL_DOWN
+		event.pressed = i == 0
+		Input.parse_input_event(event)
+	await _frames(3)
+	_check(_player.belt_slot == 2 and _player.hand() == "bandage", "the mouse wheel goes to the next slot")
+	# A campfire in the hand can be placed, and then the hand is empty.
+	_inv.add("campfire")
+	_player.equip(_inv.bag().find("campfire"))
+	_check(_player.builder.active and _player.builder._from_bag, "a campfire in the hand can be placed")
+	await _look_at(Vector3(-14, _world.terrain.height_at(-14, 6) + 0.1, 6), Vector3(-14, _world.terrain.height_at(-14, 3), 3))
+	var fires: int = get_nodes_in_group("bonfire").size()
+	_check(_player.builder.place() and get_nodes_in_group("bonfire").size() == fires + 1, "it stands (%s)" % _player.builder.reason)
+	_check(not _player.builder.active and _player.hand() == "", "afterwards the hand is empty")
+	for node in get_nodes_in_group("bonfire"):
+		node.free()
+	_no_errors("the belt")
+
+
+## Real mouse events: take a stack, move it, let go over another slot.
+func _drag(from: Vector2, to: Vector2) -> void:
+	for step in 4:
+		var event: InputEventMouse = InputEventMouseMotion.new() if step in [1, 2] else InputEventMouseButton.new()
+		event.position = root.get_final_transform() * (from if step == 0 else (from.lerp(to, 0.5) if step == 1 else to))
+		event.global_position = event.position
+		if event is InputEventMouseButton:
+			event.button_index = MOUSE_BUTTON_LEFT
+			event.pressed = step == 0
+		if step < 3:
+			event.button_mask = MOUSE_BUTTON_MASK_LEFT
+		if event is InputEventMouseMotion:
+			event.relative = (to - from) * 0.5
+		Input.parse_input_event(event)
+		await _frames(2)
+
+
+func _view(inv: RefCounted, slot: int) -> Vector2:
+	for node in _world.menu._root.find_children("*", "Button", true, false):
+		if node.get("inv") == inv and node.slot == slot:
+			return node.get_global_rect().get_center()
+	return Vector2.ZERO
+
+
+func _test_drag() -> void:
+	_inv.reset()
+	_inv.add("wood", 300)
+	_inv.add("stone", 50)
+	var bag: RefCounted = _inv.bag()
+	_world.menu.open("bag")
+	await _frames(2)
+	await _drag(_view(bag, 6), _view(bag, 20))
+	_check(bag.at(20).get("id") == "wood" and bag.at(6).is_empty(), "the mouse drags a stack to another slot")
+	await _drag(_view(bag, 20), _view(bag, 7))
+	_check(bag.at(7).get("id") == "wood" and bag.at(20).get("id") == "stone", "onto another item they swap")
+	await _drag(_view(bag, 7), _view(bag, 3))
+	_check(bag.at(3).get("id") == "wood", "and onto the belt")
+	_world.menu.slot_clicked(bag, 3)
+	_world.menu._on_split()
+	await _frames(2)
+	_check(bag.at(3)["count"] == 150 and _inv.count("wood") == 300, "the split button halves it")
+	_inv.sort_bag()
+	_check(bag.at(6).get("id") == "wood" and bag.at(7).get("id") == "stone" and bag.at(3)["count"] == 150, "sorting tidies the bag, not the belt")
+	_world.menu.slot_quick(bag, 6)
+	_check(bag.at(3)["count"] == 300, "a quick move joins the stack on the belt")
+	_world.menu.close()
+	var box: Node3D = _world.add_structure("Box", _player.global_position + Vector3(1, 0, 0), 0.0)
+	box.interact()
+	await _frames(2)
+	await _drag(_view(bag, 3), _view(box.storage, 5))
+	_check(box.storage.at(5).get("count") == 300 and _inv.count("wood") == 0, "a stack is dragged into the box")
+	_world.menu.close()
+	box.free()
+	_no_errors("dragging")
+
+
 ## The houses are real rooms: walk in through the open door.
 func _test_enter_cabin() -> void:
 	var cabin: Node3D = _world.get_node("Cabin")
@@ -618,6 +747,8 @@ func _test_save_and_continue() -> void:
 	_inv.grant_backpack()
 	_inv.add("wood", 123)
 	_inv.add("stone_hatchet", 1)
+	_inv.move_slot(_inv.bag(), _inv.bag().find("stone_hatchet"), _inv.bag(), 4)
+	_player.choose(4)
 	var house: int = _world.pieces().size()
 	_world.pieces()[0].set_tier("Stone", 321.0)
 	_world.add_structure("Tent", Vector3(-8, 4, 8), 0.0)
@@ -643,7 +774,8 @@ func _test_save_and_continue() -> void:
 	_player = _world.get_node("Player")
 	_hud = _world.get_node("HUD")
 	await _frames(3)
-	_check(_inv.count("wood") == 123 and _inv.count("stone_hatchet") == 1 and _inv.capacity == 30, "the bag is back")
+	_check(_inv.count("wood") == 123 and _inv.count("stone_hatchet") == 1 and _inv.capacity == 36, "the bag is back")
+	_check(_player.belt_slot == 4 and _player.hand() == "stone_hatchet", "with the same tool in the hand")
 	_check(_world.day == 4 and absf(_world._time_of_day - 0.42) < 0.01, "the day and the time are back")
 	_check(Vector2(_player.global_position.x - 5, _player.global_position.z + 6).length() < 0.5
 			and absf(_player.rotation.y - 1.2) < 0.01, "the player stands where he was")
@@ -889,23 +1021,35 @@ func _test_touch() -> void:
 	await _frames(3)
 	_check(not paused, "the back button of the phone goes back")
 	await _frames(3)
+	_player.choose(-1)
 	_player.thirst = 40.0
 	_inv.add("water", 1)
-	await _tap("drink_water")
-	_check(_player.thirst > 45.0 and not _inv.has("water"), "the drink button works")
+	var at: Vector2 = _hud._slots.get_child(_inv.bag().find("water")).get_global_rect().get_center()
+	await _finger(4, at, true)
+	await _finger(4, at, false)
+	_check(_player.hand() == "water" and touch.buttons["attack"].caption == "استخدم", "a finger chooses the water on the belt")
+	await _tap("attack")
+	_check(_player.thirst > 45.0 and not _inv.has("water"), "and the big button drinks it")
+	for id in touch.buttons:
+		for view in _hud._slots.get_children():
+			if touch.buttons[id].visible and touch.buttons[id].covers(view.get_global_rect().get_center()):
+				_check(false, "%s lies on the belt" % id)
 	_no_errors("the phone buttons")
 
 
 func _test_touch_building() -> void:
+	_player.choose(-1)
 	_inv.add("building_plan")
 	_inv.add("wood", 100)
 	var before: int = _world.pieces().size()
 	await _look_at(Vector3(12, _world.terrain.height_at(12, 15), 15), Vector3(12, _world.terrain.height_at(12, 12), 12))
 	await _tap("build_open")
 	_check(_player.builder.active and _touch_layer().buttons["build_exit"].visible, "the build button starts building")
-	var card: Control = _hud._cards["foundation"]
-	await _finger(3, card.get_global_rect().get_center(), true)
-	await _finger(3, card.get_global_rect().get_center(), false)
+	await _tap("pieces")
+	_check(_player.builder.wheel.visible, "the pieces button opens the wheel")
+	var top: Vector2 = root.get_visible_rect().get_center() + Vector2(0, -180)
+	await _finger(3, top, true)
+	await _finger(3, top, false)
 	_check(_player.builder.selected == "foundation", "a finger chooses the piece")
 	var turned: int = _player.builder._turn
 	await _tap("turn_piece")

@@ -143,9 +143,7 @@ func add_structure(kind: String, pos: Vector3, turn: float, items = []) -> Node3
 
 func _fill_storage(node: Node, items) -> void:
 	if items is Array:
-		for item in items:
-			if item is Dictionary:
-				node.storage.add(str(item.get("id", "")), int(item.get("count", 0)))
+		node.storage.load_array(items)
 
 
 ## A house piece in a slot of the building grid.

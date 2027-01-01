@@ -12,6 +12,8 @@ signal storage_opened(node: Node3D)
 signal build_mode_changed(active: bool)
 signal build_tier_changed(tier: String)
 signal inventory_changed
+## The chosen belt slot, -1 = bare hands.
+signal belt_changed(slot: int)
 
 func show_message(text: String) -> void:
 	message_shown.emit(text)
@@ -27,6 +29,9 @@ func notify_target(node: Node3D, has_hammer: bool) -> void:
 
 func open_storage(node: Node3D) -> void:
 	storage_opened.emit(node)
+
+func notify_belt(slot: int) -> void:
+	belt_changed.emit(slot)
 
 func notify_day(day: int) -> void:
 	day_changed.emit(day)

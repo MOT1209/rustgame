@@ -16,12 +16,12 @@ const ITEMS := {
 
 ## {action} becomes the key or phone button of that action.
 const ABOUT := {
-	"stone_hatchet": "يضاعف الخشب من كل ضربة على الشجرة",
-	"stone_pickaxe": "يضاعف الحجر والحديد والكبريت",
+	"stone_hatchet": "أمسكه لتجمع ضعف الخشب من الشجر",
+	"stone_pickaxe": "أمسكه لتجمع ضعف الحجر والخام",
 	"hammer": "ترقية البيت وإصلاحه ({upgrade_build}) وهدمه ({demolish})",
 	"torch": "تضيء طريقك تلقائيًا في الليل",
 	"campfire": "تدفئك ليلًا وتعيد صحتك",
-	"building_plan": "يفتح وضع البناء بزر {build_open}",
+	"building_plan": "أمسكه لتبني، أو اضغط {build_open}",
 	"wooden_door": "علّقه على مدخل باب بزر التفاعل",
 	"bandage": "يعيد 25 صحة ويوقف النزيف",
 	"syringe": "تعيد 50 صحة فورًا",

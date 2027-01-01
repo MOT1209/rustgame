@@ -44,7 +44,8 @@ static func capture(world: Node) -> Dictionary:
 	data["godot"] = {
 		"seed": world.world_seed,
 		"layout": LAYOUT,
-		"capacity": Inventory.capacity,
+		"backpack": Inventory.capacity > Inventory.BASE_CAPACITY,
+		"belt": player.belt_slot,
 		"loot": _pairs(world.loot_waiting),
 	}
 	return data
@@ -63,7 +64,9 @@ static func prepare(world: Node, data: Dictionary) -> void:
 
 ## The rest, once the world stands.
 static func restore(world: Node, data: Dictionary) -> void:
-	Inventory.restore(data["inventory"], int(data["godot"].get("capacity", Inventory.BASE_CAPACITY)))
+	var extra: Dictionary = data["godot"]
+	# Before the belt, a save held the number of slots: 30 was the backpack.
+	Inventory.restore(data["inventory"], extra.get("backpack", int(extra.get("capacity", 0)) >= 30) == true)
 	for entry in data["buildings"]["structures"]:
 		if entry is Dictionary:
 			_restore_structure(world, entry)
@@ -74,6 +77,7 @@ static func restore(world: Node, data: Dictionary) -> void:
 	pos.y = maxf(pos.y, world.terrain.height_at(pos.x, pos.z) + 0.05)
 	player.global_position = pos
 	player.rotation.y = float(data["player"]["rotation"]["y"])
+	player.choose(clampi(int(extra.get("belt", 0)), -1, Inventory.BELT - 1))
 	player.refresh_hud()
 
 

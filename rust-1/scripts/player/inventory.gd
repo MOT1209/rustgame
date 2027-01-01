@@ -5,19 +5,17 @@ extends Node
 ## stack limits and the known-item rules come from the SHARED seed data
 ## (res://data/seed/items.json) instead of a hand-written list.
 ##
-## The capacity counts STACKS (slots), like the storage boxes do: 18 different
-## items, 30 with a backpack. How much fits in one stack comes from the seed
-## data. (It used to count single pieces — 60 — which made most of the shared
-## recipes impossible: a stone hatchet alone needs 300.)
+## The capacity counts SLOTS: the 6 of the belt and 24 behind it, 30 with a
+## backpack. How much fits in one stack comes from the seed data.
 
-const Storage := preload("res://scripts/core/storage_inventory.gd")
 const Crafting := preload("res://scripts/core/crafting.gd")
 const Items := preload("res://scripts/core/items.gd")
 
 signal changed
 
-const BASE_CAPACITY := 18
-const BACKPACK_CAPACITY := 30
+const BELT := 6
+const BASE_CAPACITY := 30
+const BACKPACK_CAPACITY := 36
 
 ## The prototype used its own item ids; the shared seed data (the same ids
 ## the JS game and the Unity port use) is the source of truth. These aliases
@@ -29,11 +27,16 @@ const ITEM_ALIASES := {
 
 var capacity := BASE_CAPACITY
 
-var _inv: StorageInventory
+var _inv: SlotInventory
 
 
 func _ready() -> void:
-	_inv = Storage.new([], Items.registry(), capacity)
+	_inv = SlotInventory.new(capacity, Items.registry(), BELT)
+
+
+## The slots themselves. Change them only through this script.
+func bag() -> SlotInventory:
+	return _inv
 
 
 ## Maps a legacy id onto the shared one.
@@ -48,10 +51,7 @@ func add(item: String, amount: int = 1) -> bool:
 		return true
 	var id := resolve_id(item)
 	if not _inv.can_accept(id, amount):
-		if _inv.count(id) > 0:
-			GameEvents.show_message("لا تستطيع حمل المزيد من: %s" % Texts.item(id))
-		else:
-			GameEvents.show_message("الحقيبة ممتلئة!")
+		GameEvents.show_message("الحقيبة ممتلئة!")
 		return false
 	var added := _inv.add(id, amount)
 	if added <= 0:
@@ -91,7 +91,7 @@ func total_count() -> int:
 	return _inv.total()
 
 
-## The number of different stacks in the bag (what the capacity limits).
+## The number of stacks in the bag (what the capacity limits).
 func used_slots() -> int:
 	return _inv.items.size()
 
@@ -119,17 +119,29 @@ func craft(recipe_id: String, qty: int = 1) -> Dictionary:
 func grant_backpack() -> void:
 	capacity = BACKPACK_CAPACITY
 	_inv.max_slots = capacity
-	GameEvents.show_message("حقيبة ظهر! صار عندك %d خانة" % capacity)
-	GameEvents.notify_inventory_changed()
+	GameEvents.show_message("حقيبة ظهر! زادت حقيبتك %d خانات" % (BACKPACK_CAPACITY - BASE_CAPACITY))
+	_moved(1)
 
 
-## Moves as much of one stack as fits. Returns the amount moved.
-func move_to(other: StorageInventory, item: String) -> int:
-	return _moved(_inv.transfer_to(other, item, _inv.count(item)))
+## Drags a stack (or `amount` of it) from one slot onto another.
+func move_slot(from_inv: SlotInventory, from: int, to_inv: SlotInventory, to: int, amount := 0) -> int:
+	return _moved(from_inv.move(from, to_inv, to, amount))
 
 
-func move_from(other: StorageInventory, item: String) -> int:
-	return _moved(other.transfer_to(_inv, item, other.count(item)))
+## Sends a stack to the other side, or between the belt and the bag.
+func send_slot(from_inv: SlotInventory, from: int, to_inv: SlotInventory) -> int:
+	if from_inv != to_inv:
+		return _moved(from_inv.send(from, to_inv))
+	return _moved(_inv.send(from, _inv, BELT, capacity) if from < BELT else _inv.send(from, _inv, 0, BELT))
+
+
+func split_slot(from: int) -> int:
+	return _moved(_inv.split(from))
+
+
+func sort_bag() -> void:
+	_inv.sort()
+	_moved(1)
 
 
 func _moved(amount: int) -> int:
@@ -140,15 +152,16 @@ func _moved(amount: int) -> int:
 
 
 ## Fills the bag from a saved game.
-func restore(items: Array, slots: int) -> void:
-	capacity = clampi(slots, BASE_CAPACITY, BACKPACK_CAPACITY)
-	_inv = Storage.from_array(items, Items.registry(), capacity)
+func restore(items: Array, backpack: bool) -> void:
+	capacity = BACKPACK_CAPACITY if backpack else BASE_CAPACITY
+	_inv = SlotInventory.new(capacity, Items.registry(), BELT)
+	_inv.load_array(items)
 	changed.emit()
 	GameEvents.notify_inventory_changed()
 
 
 func reset() -> void:
 	capacity = BASE_CAPACITY
-	_inv = Storage.new([], Items.registry(), capacity)
+	_inv = SlotInventory.new(capacity, Items.registry(), BELT)
 	changed.emit()
 	GameEvents.notify_inventory_changed()

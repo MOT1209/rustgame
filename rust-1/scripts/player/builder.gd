@@ -1,6 +1,7 @@
 extends Node3D
-## Building with the plan (Q), placing crafted things, and working on a house
-## with the hammer: upgrade or repair (H), take down (X, twice).
+## Building with the plan, placing crafted things, and working on a house with
+## the hammer: upgrade or repair, take down (twice). What the player holds
+## decides what this does (see Player.sync_hand).
 
 const RANGE := 9.0
 const REACH := 5.0
@@ -13,7 +14,7 @@ const FREE := {
 	"campfire": {"kind": "Bonfire", "cost": {"campfire": 1}, "size": Vector3(1.6, 0.7, 1.6)},
 	"wooden_box": {"kind": "Box", "cost": {"wooden_box": 1}, "size": Vector3(1.28, 0.95, 0.88)},
 }
-## The build bar: the house pieces, then the tent.
+## The pieces on the wheel: the house, then the tent.
 const BAR := ["foundation", "wall", "window", "door", "floor", "stairs", "roof", "cupboard", "tent"]
 
 var active := false
@@ -21,6 +22,8 @@ var selected := "wall"
 ## The placeable thing under the crosshair right now ({} = none).
 var plan: Dictionary = {}
 var reason := ""
+
+var wheel := BuildWheel.new()
 
 var _ghost: MeshInstance3D
 var _ghost_material := StandardMaterial3D.new()
@@ -42,6 +45,7 @@ func _ready() -> void:
 	_ghost.material_override = _ghost_material
 	_ghost.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_ghost)
+	add_child(wheel)
 
 
 func _physics_process(delta: float) -> void:
@@ -61,16 +65,6 @@ static func name_of(id: String) -> String:
 	return Texts.item(id) if FREE.has(id) else BuildRules.PIECES[id]["name"]
 
 
-func toggle() -> void:
-	if active:
-		stop()
-	elif not Inventory.has("building_plan"):
-		GameEvents.show_message("اضغط %s واصنع مخطط بناء أولًا — 20 خشب" % Controls.hint("craft_menu"))
-	else:
-		_from_bag = false
-		start(selected if selected in BAR else "foundation")
-
-
 func start(id: String, from_bag := false) -> void:
 	active = true
 	_from_bag = from_bag
@@ -80,6 +74,7 @@ func start(id: String, from_bag := false) -> void:
 
 func stop() -> void:
 	active = false
+	wheel.close()
 	plan = {}
 	_ghost.visible = false
 	GameEvents.notify_build_mode(false)
@@ -95,6 +90,19 @@ func select(id: String) -> void:
 	else:
 		_ghost.mesh = BuildingModels.mesh(id, "Wood")
 	GameEvents.notify_build_tier(id)
+
+
+func open_wheel() -> void:
+	if active and not _from_bag:
+		wheel.open(BAR, selected)
+
+
+## Closes the wheel and takes the piece it points at.
+func close_wheel() -> void:
+	if wheel.visible:
+		wheel.close()
+		if not wheel.piece().is_empty():
+			select(wheel.piece())
 
 
 func turn() -> void:
@@ -215,16 +223,16 @@ func place() -> bool:
 		if not reason.is_empty():
 			GameEvents.show_message(reason)
 		return false
-	var cost := cost_of(selected)
+	var here := plan  # paying may empty the hand, which ends the building
+	var what := selected
+	var cost := cost_of(what)
 	for item in cost:
 		Inventory.consume(item, cost[item])
-	if FREE.has(selected):
-		world.add_structure(FREE[selected]["kind"], plan["spot"], _angle())
+	if FREE.has(what):
+		world.add_structure(FREE[what]["kind"], here["spot"], _angle())
 	else:
-		world.add_piece(plan["entry"])
-	player.swing("building_plan" if not _from_bag else "")
-	if _from_bag:
-		stop()
+		world.add_piece(here["entry"])
+	player.swing()
 	return true
 
 
@@ -256,7 +264,7 @@ func upgrade() -> bool:
 	var piece := target()
 	if piece == null or not piece.has_method("set_tier"):
 		return false
-	if not Inventory.has("hammer"):
+	if not player.take_in_hand("hammer"):
 		GameEvents.show_message("تحتاج مطرقة. اضغط %s واصنعها — 100 خشب" % Controls.hint("craft_menu"))
 		return false
 	var repairing: bool = piece.health < piece.max_health
@@ -271,7 +279,7 @@ func upgrade() -> bool:
 	for item in cost:
 		Inventory.consume(item, cost[item])
 	piece.set_tier(goal)
-	player.swing("hammer")
+	player.swing()
 	GameEvents.show_message("تم الإصلاح" if repairing else "تمت الترقية إلى %s" % Texts.TIERS[goal])
 	return true
 
@@ -281,7 +289,7 @@ func demolish() -> bool:
 	var node := target()
 	if node == null:
 		return false
-	if not Inventory.has("hammer"):
+	if not player.take_in_hand("hammer"):
 		GameEvents.show_message("تحتاج مطرقة للهدم")
 		return false
 	if node.get("storage") != null and not node.storage.items.is_empty():
@@ -297,7 +305,7 @@ func demolish() -> bool:
 		GameEvents.show_message("اضغط %s مرة ثانية للهدم" % Controls.hint("demolish"))
 		return false
 	_demolish_wait = 0.0
-	player.swing("hammer")
+	player.swing()
 	for item in back:
 		Inventory.add_up_to(item, back[item])
 	if node.has_method("piece_id"):

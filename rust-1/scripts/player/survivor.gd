@@ -8,6 +8,7 @@ const HAIR := Color(0.24, 0.15, 0.10)
 var _legs: Array[Node3D] = []
 var _arms: Array[Node3D] = []
 var _torso: Node3D
+var _tool: Node3D
 var _stride := 0.0
 var _swing := 0.0
 
@@ -67,10 +68,18 @@ func _ready() -> void:
 		_torso.add_child(arm)
 		_arms.append(arm)
 
-	var tool := GameModels.show(GameModels.hatchet(), 0.010)
-	tool.position = Vector3(0, -0.62, -0.10)
-	tool.rotation = Vector3(-1.25, 0, 0)
-	_arms[1].add_child(tool)
+
+
+## Shows a tool in the right hand; small things stay hidden in the fist.
+func show_tool(id: String) -> void:
+	if _tool:
+		_tool.queue_free()
+		_tool = null
+	if id in ["stone_hatchet", "stone_pickaxe", "hammer", "spear", "bow"]:
+		_tool = ItemModels.node(id)
+		_tool.position = Vector3(0, -0.62, -0.10)
+		_tool.rotation = Vector3(-1.25, 0, 0)
+		_arms[1].add_child(_tool)
 
 
 ## Called every physics frame with the ground speed.

@@ -3,7 +3,7 @@ extends Control
 ## One round phone button. Only draws; TouchControls decides what a finger does.
 
 const PICTURES := {"inventory": "wooden_box", "craft_menu": "stone_hatchet", "build_open": "building_plan",
-		"upgrade_build": "hammer", "eat_food": "canned_food", "drink_water": "water", "heal": "bandage"}
+		"upgrade_build": "hammer", "pieces": "building_plan"}
 const GLYPHS := {"sprint": "run", "jump": "jump", "interact": "hand", "demolish": "x", "build_exit": "x",
 		"turn_piece": "turn", "pause": "pause", "attack": "ok"}
 const COLORS := {"interact": Color(0.75, 0.42, 0.10), "upgrade_build": Color(0.75, 0.42, 0.10),
@@ -15,8 +15,6 @@ var caption := ""
 var picture: Texture2D
 var down := false
 var marked := false  # chosen in the editor
-var dim := false
-var count := -1
 var knob := Vector2.ZERO  # the stick only
 
 
@@ -55,13 +53,11 @@ func _draw() -> void:
 	var up := Vector2(0, -radius * 0.16) if not caption.is_empty() else Vector2.ZERO
 	if picture != null:
 		var half := Vector2.ONE * radius * 0.72
-		draw_texture_rect(picture, Rect2(up - half, half * 2.0), false, Color(1, 1, 1, 0.35) if dim else Color.WHITE)
+		draw_texture_rect(picture, Rect2(up - half, half * 2.0), false)
 	else:
 		_glyph(GLYPHS.get(id, "ok"), up, radius * 0.56)
 	if not caption.is_empty():
 		_text(caption, Vector2(0, radius * 0.72), int(clampf(radius * 0.36, 15, 26)))
-	if count >= 0:
-		_text(str(count), Vector2(radius * 0.72, -radius * 0.50), int(clampf(radius * 0.40, 15, 24)))
 
 
 func _text(text: String, at: Vector2, font_size: int) -> void:

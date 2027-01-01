@@ -196,7 +196,7 @@ func _listen(event: InputEvent) -> void:
 	else:
 		var clean: InputEvent = Controls.usable(event)
 		if clean == null:
-			note = "الأرقام من 1 إلى 9 محجوزة لقطع البناء. اختر زرًا آخر."
+			note = "الأرقام من 1 إلى 9 محجوزة للشريط السفلي. اختر زرًا آخر."
 		else:
 			var other: String = Controls.rebind(action, clean)
 			note = "تم." if other.is_empty() else "تم التبديل مع «%s»، وزره الآن %s." % [Controls.ACTIONS[other], Controls.key_name(other)]

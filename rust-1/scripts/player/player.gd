@@ -56,6 +56,11 @@ var bleeding := 0.0
 
 var first_person := true
 var _hands: Node3D
+## The chosen belt slot, -1 = bare hands.
+var belt_slot := 0
+var _slot_before := -1
+var _hand := ""  # the item the hand was last set up for
+var _told_about_tools := false
 var _held := ""
 var _held_node: Node3D
 var _hit_wait := 0.0
@@ -85,6 +90,8 @@ func _ready() -> void:
 	_setup_hands()
 	_apply_view()
 	_push_stats(true)
+	Inventory.changed.connect(sync_hand)
+	sync_hand(true)
 
 func _setup_torch() -> void:
 	_torch_light = OmniLight3D.new()
@@ -117,6 +124,92 @@ func _setup_hands() -> void:
 	arm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	hold("")
 
+# --- the belt and the hand ---
+
+## The item in the chosen belt slot, "" = bare hands.
+func hand() -> String:
+	return Inventory.bag().at(belt_slot).get("id", "") if belt_slot >= 0 else ""
+
+func choose(slot: int) -> void:
+	belt_slot = slot
+	GameEvents.notify_belt(slot)
+	sync_hand(true)
+
+## A number key or a touch: the same slot again puts the item away.
+func press_slot(slot: int) -> void:
+	choose(-1 if slot == belt_slot else slot)
+
+## What is in the hand decides: the plan builds, a campfire can be placed.
+func sync_hand(force := false) -> void:
+	var id := hand()
+	if id == _hand and not force:
+		return
+	_hand = id
+	hold(id)
+	if input_locked:
+		return  # closing the menu calls this again
+	if id == "building_plan":
+		builder.start(builder.selected if builder.selected in Builder.BAR else "foundation")
+	elif Builder.FREE.has(id):
+		builder.start(id, true)
+	elif builder.active:
+		builder.stop()
+
+## Takes an item from anywhere in the bag. False when there is none.
+func take_in_hand(id: String) -> bool:
+	var slot := Inventory.bag().find(id)
+	if slot >= 0:
+		equip(slot)
+	return slot >= 0
+
+func equip(slot: int) -> void:
+	if slot >= Inventory.BELT:
+		var to := Inventory.bag().free_slot(0, Inventory.BELT)
+		if to < 0:
+			to = maxi(belt_slot, 0)
+		Inventory.move_slot(Inventory.bag(), slot, Inventory.bag(), to)
+		slot = to
+	if slot != belt_slot:
+		_slot_before = belt_slot
+		choose(slot)
+
+## The plan comes into the hand, and the same key puts it away again.
+func _toggle_plan() -> void:
+	if hand() == "building_plan":
+		choose(_slot_before if _slot_before != belt_slot else -1)
+	elif not take_in_hand("building_plan"):
+		GameEvents.show_message("اضغط %s واصنع مخطط بناء أولًا — 20 خشب" % Controls.hint("craft_menu"))
+
+## True for what is eaten, drunk or put on a wound.
+static func is_usable(id: String) -> bool:
+	return id == "syringe" or not Items.get_food_def(id).is_empty()
+
+## Uses what is in the hand. False when it is something to hit with.
+func _use_hand() -> bool:
+	var id := hand()
+	var target := builder.target()
+	if id == "hammer" and target != null and target.has_method("set_tier"):
+		builder.upgrade()
+		return true
+	if not is_usable(id):
+		return false
+	if _hit_wait <= 0.0:
+		_hit_wait = HIT_COOLDOWN
+		swing()
+		if not _is_full(id):
+			use_item(id)
+	return true
+
+## Nobody should waste food. Says so and returns true.
+func _is_full(id: String) -> bool:
+	var def := Items.get_food_def(id)
+	var feeds: bool = def.get("hungerRestore", 0) > 0 and hunger < MAX_HUNGER - 1.0
+	var drinks: bool = def.get("thirstRestore", 0) > 0 and thirst < Config.MAX_THIRST - 1.0
+	if id in ["syringe", "bandage"] or feeds or drinks:
+		return false
+	GameEvents.show_message("لست عطشان" if id == "water" else "لست جائعًا")
+	return true
+
 ## Shows an item in the hand; "" is the stone everybody starts with.
 func hold(item: String) -> void:
 	if _held_node != null and item == _held:
@@ -133,19 +226,30 @@ func hold(item: String) -> void:
 			_held_node.scale = Vector3.ONE * 0.24
 			_held_node.position = Vector3(-0.05, 0.07, -0.08)
 			_held_node.rotation = Vector3(1.0, 0.25, 0)
-		_:
+		"stone_hatchet", "stone_pickaxe", "hammer", "spear", "bow":
 			_held_node.rotation = Vector3(-0.42, 0.10, 0.12)
 			_held_node.position = Vector3(-0.01, 0.09, -0.04)
 			_held_node.scale = Vector3.ONE * 0.8
+		_:
+			# The models come in very different sizes.
+			var box := ItemIcons._bounds(_held_node, Transform3D.IDENTITY)
+			var size := (0.55 if item in ["torch", "machete"] else 0.20) / maxf(box.get_longest_axis_size(), 0.001)
+			var holder := Node3D.new()
+			holder.add_child(_held_node)
+			_held_node.position = -box.get_center()
+			holder.scale = Vector3.ONE * size
+			holder.position = Vector3(-0.02, 0.20 if size * box.size.y > 0.3 else 0.10, -0.06)
+			holder.rotation = Vector3(-0.25, 0.5, 0.08)
+			_held_node = holder
 	_hands.add_child(_held_node)
+	visual.show_tool(item)
 	for part: MeshInstance3D in _held_node.find_children("*", "MeshInstance3D", true, false) + ([_held_node] if _held_node is MeshInstance3D else []):
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func held_item() -> String:
 	return _held if not _held.is_empty() else "stone"
 
-func swing(item: String) -> void:
-	hold(item)
+func swing() -> void:
 	_hand_swing = 1.0
 	visual.chop()
 
@@ -181,8 +285,19 @@ func _unhandled_input(event: InputEvent) -> void:
 	if input_locked or (event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION):
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		_look(event)
+		if builder.wheel.visible:
+			builder.wheel.push(event.relative)
+		else:
+			_look(event)
 		return
+	if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		if event.pressed:
+			choose(posmod(belt_slot + (1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1), Inventory.BELT))
+		return
+	for i in Inventory.BELT:
+		if event.is_action_pressed("belt_%d" % (i + 1)):
+			press_slot(i)
+			return
 	var click := event.is_action_pressed("attack")
 	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -190,13 +305,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		first_person = not first_person
 		_apply_view()
 	elif event.is_action_pressed("build_open"):
-		builder.toggle()
-		hold("building_plan" if builder.active else "")
+		_toggle_plan()
 	elif builder.active:
 		_build_input(event, click)
 	elif click:
-		_attacking = true
-		_hit()
+		if not _use_hand():
+			_attacking = true
+			_hit()
 	elif event.is_action_pressed("interact"):
 		_interact()
 	elif event.is_action_pressed("upgrade_build"):
@@ -215,10 +330,10 @@ func _build_input(event: InputEvent, click: bool) -> void:
 		builder.place()
 	elif event.is_action_pressed("turn_piece"):
 		builder.turn()
-	else:
-		for i in Builder.BAR.size():
-			if event.is_action_pressed("build_slot_%d" % (i + 1)):
-				builder.select(Builder.BAR[i])
+	elif event.is_action_pressed("interact"):
+		builder.open_wheel()
+	elif event.is_action_released("interact"):
+		builder.close_wheel()
 
 func _process(delta: float) -> void:
 	_tick_survival(delta)
@@ -308,11 +423,15 @@ func _warn_about(events: Array) -> void:
 	for event in events:
 		match event["to"]:
 			Survival.STATE_THIRSTY:
-				GameEvents.show_message("أنت عطشان. اضغط %s لتشرب" % Controls.hint("drink_water"))
+				GameEvents.show_message("أنت عطشان. " + _how("drink_water", "الماء", "لتشرب"))
 			Survival.STATE_HUNGRY:
-				GameEvents.show_message("أنت جائع. اضغط %s لتأكل" % Controls.hint("eat_food"))
+				GameEvents.show_message("أنت جائع. " + _how("eat_food", "الطعام", "لتأكل"))
 			Survival.STATE_DEHYDRATED, Survival.STATE_STARVING, Survival.STATE_CRITICAL:
 				GameEvents.show_message("ابحث عن طعام وماء فورًا!")
+
+## A phone has no button for eating: the belt does it.
+func _how(action: String, item: String, why: String) -> String:
+	return "اختر %s من الشريط" % item if Controls.touch else "اضغط %s %s" % [Controls.key_name(action), why]
 
 func _push_stats(force := false) -> void:
 	var h := int(health)
@@ -335,7 +454,7 @@ func take_damage(amount: float, silent := false) -> void:
 	health = clampf(health - amount, 0.0, MAX_HEALTH)
 	_push_stats()
 	if not silent and health < 30.0 and health > 0.0:
-		GameEvents.show_message("صحتك منخفضة! اضغط %s للعلاج" % Controls.hint("heal"))
+		GameEvents.show_message("صحتك منخفضة! " + _how("heal", "الضماد", "للعلاج"))
 	if health <= 0.0:
 		_die()
 
@@ -535,11 +654,8 @@ func _hit() -> void:
 	var result := get_world_3d().direct_space_state.intersect_ray(query)
 	var collider: Object = result.get("collider")
 	if collider != null and collider.has_method("gather"):
-		var tool: String = collider.best_tool()
-		swing(tool if Inventory.has(tool) else "")
 		_gather_from(collider)
-	else:
-		swing(_held)
+	swing()
 
 ## Doors, boxes and the cupboard; anything else is a hit.
 func _interact() -> void:
@@ -551,7 +667,7 @@ func _interact() -> void:
 
 func _gather_from(node: Object) -> void:
 	var tool: String = node.best_tool()
-	var power := 2 if not tool.is_empty() and Inventory.has(tool) else 1
+	var power := 2 if not tool.is_empty() and hand() == tool else 1
 	var drops: Dictionary = node.drops(power)
 	if drops.is_empty():
 		return
@@ -565,5 +681,8 @@ func _gather_from(node: Object) -> void:
 		var got := Inventory.add_up_to(item, int(drops[item]))
 		if got > 0:
 			gained.append("+%d %s" % [got, Texts.item(item)])
-	if not gained.is_empty():
+	if power == 1 and not _told_about_tools and Inventory.has(tool):
+		_told_about_tools = true
+		GameEvents.show_message("أمسك «%s» من الشريط لتجمع الضعف" % Texts.item(tool))
+	elif not gained.is_empty():
 		GameEvents.show_message("   ".join(gained))
