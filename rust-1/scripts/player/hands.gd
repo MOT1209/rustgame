@@ -73,8 +73,8 @@ func show_shield(on: bool) -> void:
 		_shield = null
 		return
 	_shield = ItemModels.node("shield")
-	_shield.scale = Vector3.ONE * 0.55
-	_shield.position = Vector3(-0.72, -0.10, -0.02)
+	_shield.scale = Vector3.ONE * 0.42
+	_shield.position = Vector3(-0.60, -0.16, -0.08)
 	_shield.rotation = Vector3(0.1, 0.35, 0)
 	add_child(_shield)
 	_no_shadow(_shield)

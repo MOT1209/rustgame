@@ -30,6 +30,9 @@ func _ready() -> void:
 	%ControlsButton.pressed.connect(func() -> void: ControlsMenu.open_in(self))
 	%SettingsButton.pressed.connect(func() -> void: add_child(SettingsMenu.new()))
 	%LanguageButton.pressed.connect(func() -> void: Settings.put("language", "en" if Settings.language == "ar" else "ar"))
+	_paint(continue_button, UiKit.GOOD)
+	for button: Button in [start_button, %ControlsButton, %SettingsButton, %LanguageButton]:
+		_paint(button, UiKit.PANEL)
 	Controls.changed.connect(_write_hints)
 	Settings.changed.connect(_refresh)
 	_write_hints()
@@ -80,6 +83,21 @@ func _refresh() -> void:
 	%LanguageButton.text = "English" if Settings.language == "ar" else "العربية"
 
 
+static func _paint(button: Button, color: Color) -> void:
+	var box := UiKit.style(color, 12, Color(1, 1, 1, 0.18), 1)
+	box.content_margin_top = 6
+	box.content_margin_bottom = 6
+	var bright := box.duplicate()
+	bright.bg_color = color.lightened(0.15)
+	for state in ["normal", "pressed"]:
+		button.add_theme_stylebox_override(state, box)
+	button.add_theme_stylebox_override("hover", bright)
+	button.add_theme_font_override("font", UiKit.BOLD)
+	if color != UiKit.PANEL:
+		for state in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color"]:
+			button.add_theme_color_override(state, UiKit.INK)
+
+
 ## A row of buttons of which one is chosen.
 func _fill_row(row: HBoxContainer, options: Array, chosen: Variant, text: Callable, action: Callable) -> void:
 	UiKit.clear(row)
@@ -87,8 +105,7 @@ func _fill_row(row: HBoxContainer, options: Array, chosen: Variant, text: Callab
 		var button := Button.new()
 		button.text = text.call(option)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.toggle_mode = true
-		button.button_pressed = option == chosen
+		_paint(button, UiKit.ACCENT if option == chosen else UiKit.PANEL)
 		button.add_theme_font_size_override("font_size", 17)
 		button.pressed.connect(action.bind(option))
 		row.add_child(button)

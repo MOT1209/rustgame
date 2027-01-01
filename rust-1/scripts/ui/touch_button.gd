@@ -3,7 +3,7 @@ extends Control
 ## One round phone button. Only draws; TouchControls decides what a finger does.
 
 const PICTURES := {"inventory": "wooden_box", "craft_menu": "stone_hatchet", "build_open": "building_plan",
-		"upgrade_build": "hammer", "pieces": "building_plan"}
+		"upgrade_build": "hammer", "pieces": "building_plan", "open_map": "map"}
 const GLYPHS := {"sprint": "run", "jump": "jump", "interact": "hand", "demolish": "x", "build_exit": "x",
 		"turn_piece": "turn", "pause": "pause", "attack": "ok"}
 const COLORS := {"interact": Color(0.75, 0.42, 0.10), "upgrade_build": Color(0.75, 0.42, 0.10),

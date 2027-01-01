@@ -212,10 +212,10 @@ func _on_hit(creature_name: String, health: float) -> void:
 	_hit_mark.modulate.a = 1.0
 	_foe_time = 4.0 if health > 0.0 else 1.2
 	UiKit.clear(_foe)
-	UiKit.panel(_foe, Rect2(-130, 12, 260, 42), UiKit.style(Color(UiKit.INK, 0.72), 10))
-	UiKit.label(_foe, creature_name, Rect2(-130, 10, 260, 28), 16, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
-	UiKit.panel(_foe, Rect2(-116, 39, 232, 8), UiKit.style(Color(1, 1, 1, 0.15), 4))
-	UiKit.panel(_foe, Rect2(-116, 39, maxf(232.0 * health, 1.0), 8), UiKit.style(Color(0.85, 0.25, 0.22), 4))
+	UiKit.panel(_foe, Rect2(-130, 46, 260, 42), UiKit.style(Color(UiKit.INK, 0.72), 10))
+	UiKit.label(_foe, creature_name, Rect2(-130, 44, 260, 28), 16, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+	UiKit.panel(_foe, Rect2(-116, 73, 232, 8), UiKit.style(Color(1, 1, 1, 0.15), 4))
+	UiKit.panel(_foe, Rect2(-116, 73, maxf(232.0 * health, 1.0), 8), UiKit.style(Color(0.85, 0.25, 0.22), 4))
 
 
 func _on_build_mode(on: bool) -> void:

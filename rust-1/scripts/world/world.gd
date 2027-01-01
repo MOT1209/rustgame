@@ -387,7 +387,8 @@ func _in_clearing(x: float, z: float, margin: float) -> bool:
 	for center: Vector2 in Terrain.CLEARINGS:
 		if Vector2(x, z).distance_to(center) < Terrain.CLEARINGS[center] * 0.75 + margin:
 			return true
-	return false
+	# No trees at the wreck, so the first thing one sees is the island.
+	return minf(Vector2(x, z).distance_to(Story.START), Vector2(x, z).distance_to(Story.WRECK)) < 8.0 + margin
 
 
 ## A spot beside the ring road.

@@ -210,7 +210,7 @@ func _cards_area(frame: Control, page: String, tall: float) -> Control:
 	_scroll.position = r.position
 	_scroll.size = r.size
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER if _big else ScrollContainer.SCROLL_MODE_AUTO
 	_scroll.set_meta("page", page)
 	_scroll.add_child(inside)
 	frame.add_child(_scroll)
