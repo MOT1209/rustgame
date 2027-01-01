@@ -1,0 +1,9 @@
+{
+  "consumables": [
+    {"itemId": "egg", "hungerRestore": 6, "thirstRestore": 2, "healthRestore": -3, "spoilTimeSeconds": 0, "stopsBleeding": false},
+    {"itemId": "fried_egg", "hungerRestore": 22, "thirstRestore": 0, "healthRestore": 4, "spoilTimeSeconds": 600, "stopsBleeding": false},
+    {"itemId": "jerky", "hungerRestore": 26, "thirstRestore": 0, "healthRestore": 2, "spoilTimeSeconds": 0, "stopsBleeding": false},
+    {"itemId": "carrot", "hungerRestore": 14, "thirstRestore": 6, "healthRestore": 2, "spoilTimeSeconds": 900, "stopsBleeding": false},
+    {"itemId": "stew", "hungerRestore": 60, "thirstRestore": 25, "healthRestore": 25, "spoilTimeSeconds": 900, "stopsBleeding": false}
+  ]
+}

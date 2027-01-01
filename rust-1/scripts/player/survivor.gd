@@ -3,17 +3,46 @@ extends Node3D
 ## the limbs swing with the walking speed, the right arm chops.
 
 const LEATHER := Color(0.45, 0.29, 0.18)
+const Hands := preload("res://scripts/player/hands.gd")
 const HAIR := Color(0.24, 0.15, 0.10)
 
 var _legs: Array[Node3D] = []
 var _arms: Array[Node3D] = []
 var _torso: Node3D
 var _tool: Node3D
+var _shield: Node3D
+var _suit := ""
 var _stride := 0.0
 var _swing := 0.0
 
 
 func _ready() -> void:
+	_build_bare()
+
+
+## Changes the whole body: "" is the man in a loincloth, else see PeopleModels.
+func wear(look: String) -> void:
+	if look == _suit:
+		return
+	_suit = look
+	for child in get_children():
+		child.queue_free()
+	_legs.clear()
+	_arms.clear()
+	_tool = null
+	_shield = null
+	if look.is_empty():
+		_build_bare()
+		return
+	var body := PeopleModels.make(look)
+	add_child(body)
+	_torso = body.get_node("torso")
+	for i in 2:
+		_legs.append(body.get_node("leg%d" % i))
+		_arms.append(body.get_node("arm%d" % i))
+
+
+func _build_bare() -> void:
 	var skin := GameModels.SKIN
 	_torso = Node3D.new()
 	add_child(_torso)
@@ -69,17 +98,27 @@ func _ready() -> void:
 		_arms.append(arm)
 
 
-
 ## Shows a tool in the right hand; small things stay hidden in the fist.
 func show_tool(id: String) -> void:
 	if _tool:
 		_tool.queue_free()
 		_tool = null
-	if id in ["stone_hatchet", "stone_pickaxe", "hammer", "spear", "bow"]:
+	if id in Hands.LONG or id == "crossbow":
 		_tool = ItemModels.node(id)
 		_tool.position = Vector3(0, -0.62, -0.10)
 		_tool.rotation = Vector3(-1.25, 0, 0)
 		_arms[1].add_child(_tool)
+
+
+func show_shield(on: bool) -> void:
+	if _shield:
+		_shield.queue_free()
+		_shield = null
+	if on:
+		_shield = ItemModels.node("shield")
+		_shield.position = Vector3(-0.10, -0.45, -0.12)
+		_shield.rotation.y = 0.5
+		_arms[0].add_child(_shield)
 
 
 ## Called every physics frame with the ground speed.
@@ -94,8 +133,8 @@ func animate(speed: float, grounded: bool, delta: float) -> void:
 	_arms[0].rotation.x = -beat * reach * 0.8
 	_swing = move_toward(_swing, 0.0, delta * 3.2)
 	_arms[1].rotation.x = beat * reach * 0.6 + 0.35 + sin(_swing * PI) * 2.1
-	_torso.position.y = absf(cos(_stride)) * reach * 0.05
-	_torso.rotation.x = -reach * 0.12
+	position.y = absf(cos(_stride)) * reach * 0.05
+	rotation.x = -reach * 0.08
 
 
 func chop() -> void:

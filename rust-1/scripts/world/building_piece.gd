@@ -12,6 +12,7 @@ var has_door := false
 var is_open := false
 ## Only the cupboard has one.
 var storage: SlotInventory
+var world: Node3D
 
 var _mesh: MeshInstance3D
 var _hinge: Node3D
@@ -50,7 +51,7 @@ func piece_id() -> String:
 
 
 func title() -> String:
-	return "%s — %s" % [BuildRules.PIECES[piece_id()]["name"], Texts.TIERS.get(tier, tier)]
+	return "%s — %s" % [tr(BuildRules.PIECES[piece_id()]["name"]), tr(Texts.TIERS.get(tier, tier))]
 
 
 func set_tier(value: String, saved_health = null) -> void:
@@ -110,7 +111,15 @@ func interact() -> void:
 			hang_door()
 			GameEvents.show_message("تم تعليق الباب")
 		else:
-			GameEvents.show_message("تحتاج بابًا خشبيًا. اضغط %s واصنعه" % Controls.hint("craft_menu"))
+			GameEvents.show_message(tr("تحتاج بابًا خشبيًا. اضغط %s واصنعه") % Controls.hint("craft_menu"))
+
+
+## An enemy breaks it. What stood on it falls too.
+func take_damage(amount: float) -> void:
+	health -= amount
+	Sound.play_at("break" if health <= 0.0 else "chop", global_position)
+	if health <= 0.0 and not is_queued_for_deletion():
+		world.break_piece(self)
 
 
 func save_data() -> Dictionary:

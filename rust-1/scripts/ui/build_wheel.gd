@@ -78,7 +78,7 @@ func _paint() -> void:
 
 
 static func _name_of(id: String) -> String:
-	return Texts.item(id) if not BuildRules.PIECES.has(id) else BuildRules.PIECES[id]["name"]
+	return Texts.item(id) if not BuildRules.PIECES.has(id) else TranslationServer.translate(BuildRules.PIECES[id]["name"])
 
 
 static func _cost_of(id: String) -> String:

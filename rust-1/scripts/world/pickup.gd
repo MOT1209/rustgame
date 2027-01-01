@@ -1,15 +1,5 @@
 extends Node3D
-## World pickup (Phase 5+). Shows a pack GLB model, bobs/spins,
-## and is collected by walking close. Backpack raises capacity instead.
-
-const ITEM_MODELS := {
-	"food": "res://assets/models/pack/Can.glb",
-	"water": "res://assets/models/pack/WaterBottle_1.glb",
-	"bandage": "res://assets/models/pack/Bandages.glb",
-	"medkit": "res://assets/models/pack/FirstAidKit.glb",
-	"backpack": "res://assets/models/pack/Backpack.glb",
-	"wood": "res://assets/models/pack/WoodLog.glb",
-}
+## Something to pick up: it bobs and spins, and is collected by walking close. Backpack raises capacity instead.
 
 const COLLECT_RADIUS := 1.8
 const BOB_SPEED := 2.0
@@ -29,14 +19,11 @@ func _ready() -> void:
 	_model_holder = Node3D.new()
 	_model_holder.name = "ModelHolder"
 	add_child(_model_holder)
-	if ITEM_MODELS.has(item_id):
-		var packed: PackedScene = load(ITEM_MODELS[item_id])
-		if packed:
-			var model: Node3D = packed.instantiate()
-			_model_holder.add_child(model)
-			_fit(model)
+	var model := ItemModels.node(Inventory.resolve_id(item_id))
+	_model_holder.add_child(model)
+	_fit(model)
 
-## The pack models come in very different scales; bring them to one size.
+## The models come in very different scales; bring them to one size.
 func _fit(model: Node3D) -> void:
 	var box := AABB()
 	for mesh: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
@@ -62,9 +49,11 @@ func _try_collect() -> void:
 	if global_position.distance_to(player.global_position) > COLLECT_RADIUS:
 		return
 	if item_id == "backpack":
+		Sound.play("pickup")
 		Inventory.grant_backpack()
 		queue_free()
 		return
 	if Inventory.add(item_id, amount):
-		GameEvents.show_message("أخذت: %s" % Texts.item(Inventory.resolve_id(item_id)))
+		Sound.play("pickup")
+		GameEvents.show_message(tr("أخذت: %s") % Texts.item(Inventory.resolve_id(item_id)))
 		queue_free()

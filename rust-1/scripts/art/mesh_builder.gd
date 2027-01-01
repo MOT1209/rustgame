@@ -94,6 +94,14 @@ func cone(base: Vector3, bottom: float, top: float, height: float, sides: int, c
 	return self
 
 
+## A round bar from one point to another: a leg, a branch, a pole.
+func limb(from: Vector3, to: Vector3, start: float, end: float, color: Color, sides := 7) -> MeshBuilder:
+	var along := to - from
+	var up := along.normalized()
+	var turn := Quaternion(Vector3.UP, up) if up.y > -0.999 else Quaternion(Vector3.RIGHT, PI)
+	return cone(from, start, end, along.length(), sides, color, Basis(turn))
+
+
 ## A rounded lump (stone, leaves, muscle): a sphere stretched to `radii` and
 ## roughened by `rough`.
 func blob(center: Vector3, radii: Vector3, color: Color, rough := 0.0, seed_value := 0,

@@ -34,6 +34,13 @@ var _target: Node3D
 var _has_hammer := false
 var _drawn := ""
 var _message_time := 0.0
+var _goal: Panel
+var _goal_text: Label
+var _goal_count: Label
+var _foe: Control
+var _foe_time := 0.0
+var _hit_mark: Label
+var _blood: ColorRect
 
 
 func _ready() -> void:
@@ -46,17 +53,21 @@ func _ready() -> void:
 	GameEvents.player_health_changed.connect(func(now: float, _most: float) -> void: health_bar.value = now)
 	GameEvents.player_hunger_changed.connect(func(now: float, _most: float) -> void: hunger_bar.value = now)
 	GameEvents.player_vitals_changed.connect(_on_vitals)
-	GameEvents.day_changed.connect(func(day: int) -> void: _day.text = "اليوم %d" % day)
+	GameEvents.day_changed.connect(func(day: int) -> void: _day.text = tr("اليوم %d") % day)
 	GameEvents.build_mode_changed.connect(_on_build_mode)
 	GameEvents.build_tier_changed.connect(_on_piece_selected)
 	GameEvents.build_hint_changed.connect(_on_build_hint)
 	GameEvents.target_changed.connect(_on_target)
+	GameEvents.goal_changed.connect(_on_goal)
+	GameEvents.creature_hit.connect(_on_hit)
+	GameEvents.player_hurt.connect(func(amount: float) -> void: _blood.color.a = clampf(0.15 + amount * 0.012, 0.0, 0.5))
 	Inventory.changed.connect(_refresh_counts)
 	Inventory.changed.connect(_draw_belt)
 	GameEvents.belt_changed.connect(func(slot: int) -> void:
 		_chosen = slot
 		_draw_belt())
 	Controls.changed.connect(_fit_controls)
+	Settings.changed.connect(_on_language)
 	get_viewport().size_changed.connect(_fit_controls)
 	_refresh_counts()
 	_fit_controls()
@@ -66,6 +77,10 @@ func _process(delta: float) -> void:
 	if _message_time > 0.0:
 		_message_time -= delta
 		message_label.modulate.a = clampf(_message_time * 2.0, 0.0, 1.0)
+	_foe_time = maxf(0.0, _foe_time - delta)
+	_foe.visible = _foe_time > 0.0
+	_hit_mark.modulate.a = move_toward(_hit_mark.modulate.a, 0.0, delta * 4.0)
+	_blood.color.a = move_toward(_blood.color.a, 0.0, delta * 0.9)
 	_draw_target()
 
 
@@ -99,7 +114,15 @@ func _bar(parent: Node, row: int, color: Color, caption: String) -> ProgressBar:
 
 
 func _build_texts() -> void:
+	_blood = ColorRect.new()
+	_blood.color = Color(0.75, 0.05, 0.05, 0.0)
+	_blood.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_blood.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_blood)
+	move_child(_blood, 0)
 	var middle := UiKit.anchor(self, 0.5, 0.5)
+	_hit_mark = UiKit.label(middle, "×", Rect2(-20, -22, 40, 40), 30, UiKit.BAD, HORIZONTAL_ALIGNMENT_CENTER, true, 6)
+	_hit_mark.modulate.a = 0.0
 	UiKit.panel(middle, Rect2(-2, -2, 4, 4), UiKit.style(Color(1, 1, 1, 0.9), 2, Color(0, 0, 0, 0.5), 1))
 	_prompt = UiKit.label(middle, "", Rect2(-200, 26, 400, 30), 17, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true, 7)
 	message_label = UiKit.label(middle, "", Rect2(-420, 112, 840, 36), 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true, 8)
@@ -118,6 +141,14 @@ func _build_texts() -> void:
 	_hint = UiKit.panel(top, Rect2(-190, 58, 380, 40), UiKit.style(Color(UiKit.INK, 0.80), 20))
 	_hint_text = UiKit.label(_hint, "", Rect2(0, 0, 380, 40), 17, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
 	_hint.visible = false
+	_foe = UiKit.anchor(self, 0.5, 0.0)
+
+	_goal = UiKit.panel(UiKit.anchor(self, 1.0, 0.0), Rect2(-356, 52, 340, 62), UiKit.style(Color(UiKit.INK, 0.66), 12))
+	UiKit.label(_goal, "هدفك الآن", Rect2(170, 4, 156, 24), 14, UiKit.ACCENT, HORIZONTAL_ALIGNMENT_RIGHT, true)
+	_goal_count = UiKit.label(_goal, "", Rect2(14, 4, 120, 24), 14, UiKit.GOOD, HORIZONTAL_ALIGNMENT_LEFT, true)
+	_goal_count.text_direction = Control.TEXT_DIRECTION_LTR
+	_goal_text = UiKit.label(_goal, "", Rect2(10, 28, 318, 28), 15, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT)
+	_goal_text.clip_text = true
 
 
 ## The belt at the bottom, with the name of what is in the hand above it.
@@ -162,6 +193,31 @@ func _on_message(text: String) -> void:
 	_message_time = 3.0
 
 
+## Texts that were put together from parts do not change by themselves.
+func _on_language() -> void:
+	_fit_controls()
+	_draw_belt()
+	_on_goal(get_parent().story.journal)
+
+
+func _on_goal(journal: Journal) -> void:
+	var goal := journal.goal()
+	_goal.visible = not goal["text"].is_empty()
+	_goal_text.text = Texts.with_keys(tr(goal["text"]))
+	_goal_count.text = "%d / %d" % [goal["have"], goal["need"]]
+
+
+## The name and the health of what was hit.
+func _on_hit(creature_name: String, health: float) -> void:
+	_hit_mark.modulate.a = 1.0
+	_foe_time = 4.0 if health > 0.0 else 1.2
+	UiKit.clear(_foe)
+	UiKit.panel(_foe, Rect2(-130, 12, 260, 42), UiKit.style(Color(UiKit.INK, 0.72), 10))
+	UiKit.label(_foe, creature_name, Rect2(-130, 10, 260, 28), 16, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+	UiKit.panel(_foe, Rect2(-116, 39, 232, 8), UiKit.style(Color(1, 1, 1, 0.15), 4))
+	UiKit.panel(_foe, Rect2(-116, 39, maxf(232.0 * health, 1.0), 8), UiKit.style(Color(0.85, 0.25, 0.22), 4))
+
+
 func _on_build_mode(on: bool) -> void:
 	_building = on
 	_fit_controls()
@@ -180,13 +236,14 @@ func _fit_controls() -> void:
 	_vitals.offset_bottom = _vitals.offset_top
 	_day.get_parent().offset_left = area.position.x + 250.0 if touch else 0.0
 	_chips.offset_top = 92.0 if touch else 0.0
+	_goal.get_parent().offset_top = 92.0 if touch else 0.0
 	_keys.visible = not _building and not touch
 	upgrade_panel.visible = not touch
 	var k := func(action: String) -> String: return Controls.key_name(action)
-	_keys.text = "%s تصنيع   %s حقيبة   %s بناء   %s تفاعل\n%s أكل   %s شرب   %s علاج   %s كاميرا   Esc قائمة" % [
+	_keys.text = tr("%s تصنيع   %s حقيبة   %s بناء   %s تفاعل\n%s أكل   %s شرب   %s علاج   %s كاميرا   Esc قائمة") % [
 			k.call("craft_menu"), k.call("inventory"), k.call("build_open"), k.call("interact"),
 			k.call("eat_food"), k.call("drink_water"), k.call("heal"), k.call("toggle_camera")]
-	_build_keys.text = "%s (استمر بالضغط): القطع      %s: تدوير      %s: إنهاء" % [k.call("interact"), k.call("turn_piece"), k.call("build_open")]
+	_build_keys.text = tr("%s (استمر بالضغط): القطع      %s: تدوير      %s: إنهاء") % [k.call("interact"), k.call("turn_piece"), k.call("build_open")]
 	_drawn = ""
 	_draw_belt()
 
@@ -232,9 +289,9 @@ func _draw_target() -> void:
 	var node: Node3D = _target if is_instance_valid(_target) else null
 	var prompt: String = node.prompt() if node != null and node.has_method("prompt") else ""
 	_prompt.text = prompt if prompt.is_empty() or Controls.touch else "%s — %s" % [Controls.key_name("interact"), prompt]
-	var piece := node if node != null and node.has_method("set_tier") else null
+	var piece := node if node != null and (node.has_method("set_tier") or node is Fixture and node.health < node.max_health) else null
 	# Redraw only when something on it changed.
-	var state := "" if piece == null else "%s/%s/%d/%s/%s" % [piece.get_instance_id(), piece.tier, piece.health,
+	var state := "" if piece == null else "%s/%s/%d/%s/%s" % [piece.get_instance_id(), piece.get("tier"), piece.health,
 			_has_hammer, Inventory.list_items().hash()]
 	if state == _drawn:
 		return
@@ -243,16 +300,30 @@ func _draw_target() -> void:
 	UiKit.clear(upgrade_panel)
 	if piece == null:
 		return
+	if piece is Fixture:
+		_draw_damage(piece)
+		return
 	UiKit.panel(_tag, Rect2(-115, -150, 230, 60), UiKit.style(Color(UiKit.INK, 0.80), 12))
 	UiKit.label(_tag, piece.title(), Rect2(-115, -148, 230, 32), 17, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
 	UiKit.panel(_tag, Rect2(-95, -112, 190, 12), UiKit.style(Color(1, 1, 1, 0.15), 6))
 	UiKit.panel(_tag, Rect2(-95, -112, 190 * clampf(piece.health / piece.max_health, 0.04, 1.0), 12), UiKit.style(Color(0.40, 0.80, 0.42), 6))
 	if _has_hammer:
-		var text := "%s ترقية أو إصلاح      %s هدم" % [Controls.key_name("upgrade_build"), Controls.key_name("demolish")]
+		var text := tr("%s ترقية أو إصلاح      %s هدم") % [Controls.key_name("upgrade_build"), Controls.key_name("demolish")]
 		if Controls.touch:
 			text = _next_step(piece)[0]
 		UiKit.label(_tag, text, Rect2(-150, -88, 300, 26), 19 if Controls.touch else 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, false, 6)
 		_draw_upgrades(piece)
+
+
+## A fence or a bench that was hit: how much is left of it.
+func _draw_damage(thing: Fixture) -> void:
+	UiKit.panel(_tag, Rect2(-115, -150, 230, 60), UiKit.style(Color(UiKit.INK, 0.80), 12))
+	UiKit.label(_tag, thing.title(), Rect2(-115, -148, 230, 32), 17, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+	UiKit.panel(_tag, Rect2(-95, -112, 190, 12), UiKit.style(Color(1, 1, 1, 0.15), 6))
+	UiKit.panel(_tag, Rect2(-95, -112, 190 * clampf(thing.health / thing.max_health, 0.04, 1.0), 12), UiKit.style(Color(0.85, 0.52, 0.25), 6))
+	if _has_hammer:
+		UiKit.label(_tag, "%s — %s" % [Controls.hint("upgrade_build"), tr("إصلاح: %s") % Texts.cost(Builder.FIXTURE_REPAIR)],
+				Rect2(-150, -88, 300, 26), 15, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, false, 6)
 
 
 func _draw_upgrades(piece: Node3D) -> void:
@@ -267,11 +338,11 @@ func _draw_upgrades(piece: Node3D) -> void:
 		var row := UiKit.panel(root, Rect2(34, y, 292, 64), UiKit.style(Color(UiKit.ACCENT, 0.22), 12, UiKit.ACCENT, 3)
 				if next else UiKit.style(Color(1, 1, 1, 0.06), 12))
 		UiKit.icon(row, ItemIcons.piece("wall", id), Rect2(226, 2, 60, 60))
-		UiKit.label(row, Texts.TIERS[id], Rect2(110, 2, 112, 34), 17, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
+		UiKit.label(row, tr(Texts.TIERS[id]), Rect2(110, 2, 112, 34), 17, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
 		var cost := BuildRules.tier_cost(id)
 		var note := "مبني" if i < now else ("المستوى الحالي" if i == now else Texts.cost(cost))
 		UiKit.label(row, note, Rect2(80, 34, 142, 24), 13, UiKit.GOOD if i <= now or _can_pay(cost) else UiKit.BAD, HORIZONTAL_ALIGNMENT_RIGHT)
-		UiKit.label(row, "صحة\n%d" % int(BuildRules.max_health(id)), Rect2(6, 0, 66, 64), 13, UiKit.SOFT)
+		UiKit.label(row, tr("صحة\n%d") % int(BuildRules.max_health(id)), Rect2(6, 0, 66, 64), 13, UiKit.SOFT)
 	var step := _next_step(piece)
 	UiKit.panel(root, Rect2(34, 142, 292, 46), UiKit.style(Color(1, 1, 1, 0.12), 12))
 	UiKit.label(root, step[0], Rect2(34, 141, 292, 46), 16, UiKit.GOOD if step[1] else UiKit.BAD, HORIZONTAL_ALIGNMENT_CENTER, true)
@@ -285,7 +356,7 @@ func _next_step(piece: Node3D) -> Array:
 	var good := true
 	if piece.health < piece.max_health:
 		var cost := BuildRules.repair_cost(piece.tier)
-		text = key + "إصلاح مجاني" if cost.is_empty() else key + "إصلاح: %s" % Texts.cost(cost)
+		text = key + tr("إصلاح مجاني") if cost.is_empty() else key + tr("إصلاح: %s") % Texts.cost(cost)
 		good = _can_pay(cost)
 	elif now + 1 < BuildRules.tiers().size():
 		var missing := {}
@@ -294,9 +365,9 @@ func _next_step(piece: Node3D) -> Array:
 			if Inventory.count(item) < cost[item]:
 				missing[item] = cost[item] - Inventory.count(item)
 		good = missing.is_empty()
-		text = "ينقصك %s" % Texts.cost(missing)
+		text = tr("ينقصك %s") % Texts.cost(missing)
 		if good:
-			text = "الترقية: %s" % Texts.cost(cost) if Controls.touch else key + "ترقية الآن"
+			text = tr("الترقية: %s") % Texts.cost(cost) if Controls.touch else key + "ترقية الآن"
 	return [text, good]
 
 

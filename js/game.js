@@ -150,8 +150,8 @@ const ITEMS_DATA = {
     'spear': { name: 'Wooden Spear', category: 'weapons', icon: 'fa-pencil', color: '#8d6e63', rarity: 'common', desc: 'Cheap long-range melee option.' },
     'machete': { name: 'Machete', category: 'weapons', icon: 'fa-knife', color: '#90a4ae', rarity: 'rare', desc: 'Standard industrial blade.' },
     'bow': { name: 'Hunting Bow', category: 'weapons', icon: 'fa-bow-arrow', color: '#8d6e63', rarity: 'common', desc: 'Silent and deadly ranged tool.' },
-    'pistol': { name: 'Semi-Pistol', category: 'weapons', icon: 'fa-gun', color: '#546e7a', rarity: 'rare', desc: 'P250 clone. Fast firing sidearm.' },
-    'ak47': { name: 'Assault Rifle', category: 'weapons', icon: 'fa-gun', color: '#6d4c41', rarity: 'elite', desc: 'The king of Rust weapons. High recoil, high reward.' },
+    'pistol': { name: 'Semi-Pistol', category: 'weapons', icon: 'fa-gun', color: '#546e7a', rarity: 'rare', desc: 'Fast firing sidearm.' },
+    'ak47': { name: 'Assault Rifle', category: 'weapons', icon: 'fa-gun', color: '#6d4c41', rarity: 'elite', desc: 'The strongest rifle. High recoil, high reward.' },
 
     // Industrial
     'furnace': { name: 'Furnace', category: 'items', icon: 'fa-fire-burner', color: '#ff7043', rarity: 'rare', desc: 'Smelts ores into metal/sulfur using wood.' },

@@ -50,6 +50,9 @@ jobs:
       - name: Play the real scene (keys, bag, death, night)
         run: godot --headless --fixed-fps 60 --path rust-1 --script res://tests/play_test.gd
 
+      - name: Play the adventure (animals, weapons, trader, radio tower)
+        run: godot --headless --fixed-fps 60 --path rust-1 --script res://tests/adventure_test.gd
+
   seed-data-in-sync:
     name: the seed data is identical in both ports
     runs-on: ubuntu-latest

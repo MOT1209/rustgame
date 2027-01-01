@@ -1,7 +1,6 @@
 extends CharacterBody3D
-## Player controller (Phases 1-7).
-## Movement, jump, sprint, first/third-person camera (V), building,
-## gathering, survival stats (health/hunger), consumables, axe + torch.
+## The player: walking, looking, the belt, gathering, food and the body.
+## Fighting is in combat.gd, building in builder.gd, the arm in hands.gd.
 
 const WALK_SPEED := 4.5
 const RUN_SPEED := 8.0
@@ -20,6 +19,11 @@ const WORLD_FLOOR := -50.0  # below this the player has left the map
 
 const STEP_HEIGHT := 0.62  # walks up onto foundations without jumping
 const Builder := preload("res://scripts/player/builder.gd")
+const Combat := preload("res://scripts/player/combat.gd")
+const Hands := preload("res://scripts/player/hands.gd")
+const STEP_LENGTH := 2.1  # metres between two footsteps
+const SHAKE := 0.045
+const PAD_LOOK := 2.6  # radians per second with the stick fully pushed
 
 const MAX_HEALTH := 100.0
 const MAX_HUNGER := 100.0
@@ -40,6 +44,7 @@ const Config := preload("res://scripts/core/config.gd")
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 
 var builder: Builder
+var combat: Combat
 ## True while a menu is open: the player stands still.
 var input_locked := false
 ## The phone's stick: x to the right, y back, length up to 1.
@@ -55,18 +60,17 @@ var radiation := 0.0
 var bleeding := 0.0
 
 var first_person := true
-var _hands: Node3D
+var _hands: Hands
 ## The chosen belt slot, -1 = bare hands.
 var belt_slot := 0
 var _slot_before := -1
 var _hand := ""  # the item the hand was last set up for
 var _told_about_tools := false
-var _held := ""
-var _held_node: Node3D
 var _hit_wait := 0.0
 var _bob := 0.0
 var _landing := 0.0
-var _hand_swing := 0.0
+var _shake := 0.0
+var _walked := 0.0
 var _spawn_pos := Vector3.ZERO
 var _was_on_floor := true
 var _fall_speed := 0.0
@@ -86,11 +90,14 @@ func _ready() -> void:
 	floor_snap_length = 0.4
 	builder = Builder.new()
 	add_child(builder)
+	combat = Combat.new()
+	add_child(combat)
 	_setup_torch()
 	_setup_hands()
 	_apply_view()
 	_push_stats(true)
 	Inventory.changed.connect(sync_hand)
+	Inventory.worn_changed.connect(_show_clothes)
 	sync_hand(true)
 
 func _setup_torch() -> void:
@@ -110,19 +117,23 @@ func set_torch_lit(lit: bool) -> void:
 ## The world tells the player when the cold part of the night is on.
 func set_night(night: bool) -> void:
 	if night and not _is_night:
-		GameEvents.show_message("حلّ الليل. ابقَ قرب نار المخيم لتدفأ!")
+		GameEvents.show_message(tr("حلّ الليل. الذئاب تخاف النار، فابقَ قربها!"))
 	_is_night = night
 
-## The arm and the hatchet seen in first person.
 func _setup_hands() -> void:
-	_hands = Node3D.new()
-	_hands.name = "Hands"
+	_hands = Hands.new()
 	camera.add_child(_hands)
-	var arm := GameModels.show(GameModels.forearm(), 0.006)
-	arm.rotation = Vector3(0.35, 0.30, 0)
-	_hands.add_child(arm)
-	arm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	hold("")
+
+## The clothes and the shield are seen on the body and the arm.
+func _show_clothes() -> void:
+	visual.wear(Clothing.suit(Inventory.worn["body"])["look"])
+	visual.show_tool(hand())
+	visual.show_shield(not Inventory.worn["shield"].is_empty())
+	_hands.show_shield(not Inventory.worn["shield"].is_empty())
+
+## The camera jumps a little when something hits.
+func shake(strength: float) -> void:
+	_shake = maxf(_shake, strength)
 
 # --- the belt and the hand ---
 
@@ -150,7 +161,7 @@ func sync_hand(force := false) -> void:
 		return  # closing the menu calls this again
 	if id == "building_plan":
 		builder.start(builder.selected if builder.selected in Builder.BAR else "foundation")
-	elif Builder.FREE.has(id):
+	elif Fixtures.ALL.has(id):
 		builder.start(id, true)
 	elif builder.active:
 		builder.stop()
@@ -178,7 +189,7 @@ func _toggle_plan() -> void:
 	if hand() == "building_plan":
 		choose(_slot_before if _slot_before != belt_slot else -1)
 	elif not take_in_hand("building_plan"):
-		GameEvents.show_message("اضغط %s واصنع مخطط بناء أولًا — 20 خشب" % Controls.hint("craft_menu"))
+		GameEvents.show_message(tr("اضغط %s واصنع مخطط بناء أولًا — 20 خشب") % Controls.hint("craft_menu"))
 
 ## True for what is eaten, drunk or put on a wound.
 static func is_usable(id: String) -> bool:
@@ -212,45 +223,11 @@ func _is_full(id: String) -> bool:
 
 ## Shows an item in the hand; "" is the stone everybody starts with.
 func hold(item: String) -> void:
-	if _held_node != null and item == _held:
-		return
-	_held = item
-	if _held_node:
-		_held_node.queue_free()
-	_held_node = ItemModels.node(item if not item.is_empty() else "stone")
-	match item:
-		"":
-			_held_node.scale = Vector3.ONE * 0.085
-			_held_node.position = Vector3(-0.01, 0.03, -0.05)
-		"building_plan":
-			_held_node.scale = Vector3.ONE * 0.24
-			_held_node.position = Vector3(-0.05, 0.07, -0.08)
-			_held_node.rotation = Vector3(1.0, 0.25, 0)
-		"stone_hatchet", "stone_pickaxe", "hammer", "spear", "bow":
-			_held_node.rotation = Vector3(-0.42, 0.10, 0.12)
-			_held_node.position = Vector3(-0.01, 0.09, -0.04)
-			_held_node.scale = Vector3.ONE * 0.8
-		_:
-			# The models come in very different sizes.
-			var box := ItemIcons._bounds(_held_node, Transform3D.IDENTITY)
-			var size := (0.55 if item in ["torch", "machete"] else 0.20) / maxf(box.get_longest_axis_size(), 0.001)
-			var holder := Node3D.new()
-			holder.add_child(_held_node)
-			_held_node.position = -box.get_center()
-			holder.scale = Vector3.ONE * size
-			holder.position = Vector3(-0.02, 0.20 if size * box.size.y > 0.3 else 0.10, -0.06)
-			holder.rotation = Vector3(-0.25, 0.5, 0.08)
-			_held_node = holder
-	_hands.add_child(_held_node)
+	_hands.hold(item)
 	visual.show_tool(item)
-	for part: MeshInstance3D in _held_node.find_children("*", "MeshInstance3D", true, false) + ([_held_node] if _held_node is MeshInstance3D else []):
-		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-
-func held_item() -> String:
-	return _held if not _held.is_empty() else "stone"
 
 func swing() -> void:
-	_hand_swing = 1.0
+	_hands.chop()
 	visual.chop()
 
 func can_afford(cost: Dictionary) -> bool:
@@ -263,10 +240,13 @@ func _apply_view() -> void:
 	visual.visible = not first_person
 	_hands.visible = first_person
 
+func set_spawn(pos: Vector3) -> void:
+	_spawn_pos = pos
+
 ## Puts the player somewhere and makes it the respawn point.
 func place_at(pos: Vector3) -> void:
 	global_position = pos
-	_spawn_pos = pos
+	set_spawn(pos)
 	velocity = Vector3.ZERO
 
 func _look(event: InputEventMouseMotion) -> void:
@@ -281,6 +261,7 @@ func turn_view(by: Vector2) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_released("attack"):
 		_attacking = false
+		combat.release()
 	# A finger also sends mouse events; TouchControls already handles it.
 	if input_locked or (event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION):
 		return
@@ -293,6 +274,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		if event.pressed:
 			choose(posmod(belt_slot + (1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1), Inventory.BELT))
+		return
+	if event is InputEventJoypadButton and event.pressed and event.button_index in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]:
+		choose(posmod(belt_slot + (1 if event.button_index == JOY_BUTTON_RIGHT_SHOULDER else -1), Inventory.BELT))
 		return
 	for i in Inventory.BELT:
 		if event.is_action_pressed("belt_%d" % (i + 1)):
@@ -309,7 +293,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif builder.active:
 		_build_input(event, click)
 	elif click:
-		if not _use_hand():
+		if not combat.pull() and not _use_hand():
 			_attacking = true
 			_hit()
 	elif event.is_action_pressed("interact"):
@@ -337,6 +321,9 @@ func _build_input(event: InputEvent, click: bool) -> void:
 
 func _process(delta: float) -> void:
 	_tick_survival(delta)
+	var look := Input.get_vector("look_left", "look_right", "look_up", "look_down")
+	if not input_locked and look != Vector2.ZERO:
+		turn_view(look * look.length() * PAD_LOOK * Controls.mouse_speed * delta)
 
 func _physics_process(delta: float) -> void:
 	_apply_gravity(delta)
@@ -352,6 +339,7 @@ func _physics_process(delta: float) -> void:
 	_face_movement_direction()
 	visual.animate(Vector2(velocity.x, velocity.z).length(), is_on_floor(), delta)
 	_move_camera(delta)
+	_make_steps(delta)
 	_hit_wait = maxf(0.0, _hit_wait - delta)
 	if input_locked or builder.active:
 		_attacking = false
@@ -394,10 +382,12 @@ func _tick_survival(delta: float) -> void:
 	# The verified tick (js/player/survival.ts): hunger, thirst, temperature,
 	# radiation, starvation/dehydration damage and natural regen.
 	var stats := _stats()
+	var weather: Weather = get_parent().weather
 	var result := Survival.tick(stats, delta, {
 		"sprinting": _is_sprinting,
 		"near_fire": _is_near_fire(),
-		"is_night": _is_night,
+		"is_night": _is_night or weather.in_snow(global_position),
+		"is_raining": weather.wets(self),
 		"in_water": is_swimming(),
 	})
 
@@ -406,10 +396,13 @@ func _tick_survival(delta: float) -> void:
 		"want_sprint": _is_sprinting,
 		"freezing": result["freezing"],
 	})
+	# Clothes keep a part of the warmth that would be lost.
+	if stats["temperature"] < temperature:
+		stats["temperature"] = lerpf(stats["temperature"], temperature, Clothing.suit(Inventory.worn["body"])["warmth"])
 	_apply_stats(stats)
 	_warn_about(result["events"])
 	if result["freezing"] and not _was_freezing:
-		GameEvents.show_message("أنت تتجمد من البرد! اقترب من نار المخيم")
+		GameEvents.show_message(tr("أنت تتجمد من البرد! اقترب من نار أو البس ثيابًا أدفأ"))
 	_was_freezing = result["freezing"]
 
 	# Thirst, hunger, cold and bleeding damage the health inside the tick, so
@@ -423,15 +416,15 @@ func _warn_about(events: Array) -> void:
 	for event in events:
 		match event["to"]:
 			Survival.STATE_THIRSTY:
-				GameEvents.show_message("أنت عطشان. " + _how("drink_water", "الماء", "لتشرب"))
+				GameEvents.show_message(tr("أنت عطشان. ") + _how("drink_water", "الماء", "لتشرب"))
 			Survival.STATE_HUNGRY:
-				GameEvents.show_message("أنت جائع. " + _how("eat_food", "الطعام", "لتأكل"))
+				GameEvents.show_message(tr("أنت جائع. ") + _how("eat_food", "الطعام", "لتأكل"))
 			Survival.STATE_DEHYDRATED, Survival.STATE_STARVING, Survival.STATE_CRITICAL:
 				GameEvents.show_message("ابحث عن طعام وماء فورًا!")
 
 ## A phone has no button for eating: the belt does it.
 func _how(action: String, item: String, why: String) -> String:
-	return "اختر %s من الشريط" % item if Controls.touch else "اضغط %s %s" % [Controls.key_name(action), why]
+	return tr("اختر %s من الشريط") % tr(item) if Controls.touch else tr("اضغط %s %s") % [Controls.key_name(action), tr(why)]
 
 func _push_stats(force := false) -> void:
 	var h := int(health)
@@ -454,7 +447,7 @@ func take_damage(amount: float, silent := false) -> void:
 	health = clampf(health - amount, 0.0, MAX_HEALTH)
 	_push_stats()
 	if not silent and health < 30.0 and health > 0.0:
-		GameEvents.show_message("صحتك منخفضة! " + _how("heal", "الضماد", "للعلاج"))
+		GameEvents.show_message(tr("صحتك منخفضة! ") + _how("heal", "الضماد", "للعلاج"))
 	if health <= 0.0:
 		_die()
 
@@ -463,7 +456,8 @@ func heal(amount: float) -> void:
 	_push_stats()
 
 func _die() -> void:
-	GameEvents.show_message("لقد متّ. عدت إلى نقطة البداية")
+	GameEvents.show_message(tr("لقد متّ. أغراضك في حقيبة حيث سقطت") if _drop_bag() else tr("لقد متّ. عدت إلى نقطة البداية"))
+	Sound.play("death_person")
 	global_position = _spawn_pos
 	velocity = Vector3.ZERO
 	_fall_speed = 0.0
@@ -477,6 +471,19 @@ func _die() -> void:
 	bleeding = 0.0
 	_push_stats(true)
 
+## Everything behind the belt stays where the player died. True when there was something.
+func _drop_bag() -> bool:
+	var world := get_parent()
+	if Creatures.difficulty(world.difficulty)["keep_bag"]:
+		return false
+	var lost := Inventory.take_all_behind_belt()
+	if lost.is_empty():
+		return false
+	var at := global_position
+	at.y = maxf(at.y, maxf(world.terrain.height_at(at.x, at.z), 0.0))
+	world.add_structure("Bag", at, 0.0, {"items": lost})
+	return true
+
 func _track_fall() -> void:
 	if not is_on_floor() and velocity.y < _fall_speed:
 		_fall_speed = velocity.y
@@ -486,7 +493,7 @@ func _apply_fall_damage() -> void:
 		if _fall_speed < -12.0:
 			var dmg := (-_fall_speed - 12.0) * 8.0
 			# First, so that a warning or the death message stays on the screen.
-			GameEvents.show_message("ضرر السقوط: %d" % int(dmg))
+			GameEvents.show_message(tr("ضرر السقوط: %d") % int(dmg))
 			take_damage(dmg)
 		_landing = clampf(-_fall_speed * 0.018, 0.0, 0.22)
 		_fall_speed = 0.0
@@ -498,6 +505,7 @@ func _use_heal(only := "") -> void:
 		return
 	if only != "bandage" and Inventory.consume("syringe"):
 		heal(50.0)
+		Sound.play("craft")
 		GameEvents.show_message("استخدمت الحقنة: +50 صحة")
 	elif only != "syringe" and Inventory.consume("bandage"):
 		bleeding = 0.0
@@ -510,7 +518,7 @@ func _eat_food() -> void:
 	if hunger >= MAX_HUNGER:
 		GameEvents.show_message("لست جائعًا")
 		return
-	for item in ["cooked_meat", "canned_food", "berry"]:
+	for item in ["stew", "cooked_meat", "jerky", "fried_egg", "canned_food", "carrot", "berry"]:
 		if Inventory.has(item):
 			use_item(item)
 			return
@@ -523,8 +531,15 @@ func use_item(item: String) -> bool:
 		return true
 	if Items.get_food_def(item).is_empty() or not Inventory.consume(item):
 		return false
+	var harm := Inventory.spoiled_harm(item)
 	_apply_food(item)
-	GameEvents.show_message("%s %s" % ["شربت" if item == "water" else "أكلت", Texts.item(item)])
+	Sound.play("drink" if item == "water" else "eat")
+	GameEvents.notify_deed("eat:" + item)
+	if harm > 0.0:
+		GameEvents.show_message(tr("كان هذا فاسدًا! خسرت %d صحة") % int(harm))
+		take_damage(harm, true)
+	else:
+		GameEvents.show_message((tr("شربت %s") if item == "water" else tr("أكلت %s")) % Texts.item(item))
 	return true
 
 func _drink_water() -> void:
@@ -579,8 +594,11 @@ func _handle_movement(delta: float) -> void:
 	_is_sprinting = wants_sprint and not _sprint_locked and input_dir.length() > 0.1
 	var speed := RUN_SPEED if _is_sprinting else WALK_SPEED
 	var direction := (transform.basis * Vector3(input_dir.x, 0.0, input_dir.y))  # half a push walks slowly
+	speed *= Clothing.suit(Inventory.worn["body"])["speed"]
 	if is_swimming():
 		speed *= 0.5
+	elif combat.drawn >= 0.0:
+		speed = minf(speed, WALK_SPEED * 0.7)
 	if direction:
 		velocity.x = direction.x * speed
 		velocity.z = direction.z * speed
@@ -610,10 +628,20 @@ func _move_camera(delta: float) -> void:
 	else:
 		camera.position = _third_person_spot()
 
-	_hand_swing = move_toward(_hand_swing, 0.0, delta * 2.8)
-	var chop := sin(_hand_swing * PI)
-	_hands.position = Vector3(0.30, -0.27, -0.52) - sway * 0.7 + Vector3(-0.14, 0.05, -0.16) * chop
-	_hands.rotation = Vector3(-1.0 * chop, 0.35 * chop, 0.15 * chop)
+	_shake = move_toward(_shake, 0.0, delta * 2.5)
+	camera.h_offset = randf_range(-SHAKE, SHAKE) * _shake
+	camera.v_offset = randf_range(-SHAKE, SHAKE) * _shake
+	_hands.animate(sway, combat.pulled(), delta)
+
+func _make_steps(delta: float) -> void:
+	if not is_on_floor():
+		return
+	_walked += Vector2(velocity.x, velocity.z).length() * delta
+	if _walked > STEP_LENGTH:
+		_walked = 0.0
+		var road := absf(get_parent().terrain.road_offset(global_position.x, global_position.z)) < 4.5
+		var built: bool = global_position.y > get_parent().terrain.height_at(global_position.x, global_position.z) + 0.12
+		Sound.play("step_hard" if road or built else "step_grass")
 
 ## Behind the right shoulder; moves closer when something is in the way.
 func _third_person_spot() -> Vector3:
@@ -643,7 +671,7 @@ func _step_up(delta: float) -> void:
 
 ## Swings the tool at whatever is in front of the eyes.
 func _hit() -> void:
-	if _hit_wait > 0.0:
+	if _hit_wait > 0.0 or combat.swing():
 		return
 	_hit_wait = HIT_COOLDOWN
 	var from := camera.global_position
@@ -655,6 +683,8 @@ func _hit() -> void:
 	var collider: Object = result.get("collider")
 	if collider != null and collider.has_method("gather"):
 		_gather_from(collider)
+	else:
+		Sound.play("swing")
 	swing()
 
 ## Doors, boxes and the cupboard; anything else is a hit.
@@ -666,8 +696,11 @@ func _interact() -> void:
 		_hit()
 
 func _gather_from(node: Object) -> void:
-	var tool: String = node.best_tool()
-	var power := 2 if not tool.is_empty() and hand() == tool else 1
+	var power := Weapons.gather_power(node.tool_group(), hand())
+	if node.too_hard_for(power):
+		GameEvents.show_message(tr("هذا المعدن قوي. تحتاج معولًا حديديًا"))
+		Sound.play("clang")
+		return
 	var drops: Dictionary = node.drops(power)
 	if drops.is_empty():
 		return
@@ -675,14 +708,26 @@ func _gather_from(node: Object) -> void:
 		GameEvents.show_message("الحقيبة ممتلئة!")
 		return
 	node.gather(power)
+	Sound.play("mine" if node.tool_group() == "Pickaxe" else "chop")
+	if node.hits_left <= 0:
+		Sound.play("tree" if node.tool_group() == "Axe" else "break")
 	stamina = maxf(0.0, stamina - Config.GATHER_DRAIN)
 	var gained: PackedStringArray = []
 	for item in drops:
 		var got := Inventory.add_up_to(item, int(drops[item]))
 		if got > 0:
 			gained.append("+%d %s" % [got, Texts.item(item)])
-	if power == 1 and not _told_about_tools and Inventory.has(tool):
+			GameEvents.notify_deed("gather:" + item, got)
+	var tool := _unused_tool(node.tool_group()) if power == 1 and not _told_about_tools else ""
+	if not tool.is_empty():
 		_told_about_tools = true
-		GameEvents.show_message("أمسك «%s» من الشريط لتجمع الضعف" % Texts.item(tool))
+		GameEvents.show_message(tr("أمسك «%s» من الشريط لتجمع الضعف") % Texts.item(tool))
 	elif not gained.is_empty():
 		GameEvents.show_message("   ".join(gained))
+
+## A tool in the bag that would give more here, or "".
+func _unused_tool(group: String) -> String:
+	for tool in Weapons.TOOLS.get(group, {}):
+		if Inventory.has(tool):
+			return tool
+	return ""

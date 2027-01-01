@@ -56,7 +56,7 @@ static func label(parent: Node, text: String, r: Rect2, size := 16, color := Col
 	l.size = Vector2(r.size.x, tall)
 	l.horizontal_alignment = align
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	l.text_direction = Control.TEXT_DIRECTION_RTL
+	l.text_direction = Control.TEXT_DIRECTION_RTL if Settings.language == "ar" else Control.TEXT_DIRECTION_LTR
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	l.add_theme_color_override("font_color", color)
 	if outline > 0:

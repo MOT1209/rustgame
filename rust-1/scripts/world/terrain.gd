@@ -29,6 +29,8 @@ const CLEARINGS := {
 	Vector2(-30, 44): 9.0,
 	Vector2(38, -40): 9.0,
 	Vector2(-40, -26): 9.0,
+	Vector2(100, -18): 11.0,  # the mine
+	Vector2(-2, -98): 12.0,  # the radio tower
 }
 
 @export var seed_value := 1337

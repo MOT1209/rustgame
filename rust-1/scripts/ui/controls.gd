@@ -11,8 +11,23 @@ const ACTIONS := {
 	"move_forward": "إلى الأمام", "move_back": "إلى الخلف", "move_right": "إلى اليمين", "move_left": "إلى اليسار",
 	"jump": "قفز", "sprint": "جري", "attack": "ضرب واستخدام ووضع", "interact": "تفاعل وقطع البناء", "toggle_camera": "تغيير الكاميرا",
 	"inventory": "الحقيبة", "craft_menu": "التصنيع", "build_open": "مخطط البناء", "turn_piece": "تدوير القطعة",
-	"upgrade_build": "ترقية وإصلاح", "demolish": "هدم", "eat_food": "أكل", "drink_water": "شرب", "heal": "علاج",
+	"upgrade_build": "ترقية وإصلاح", "demolish": "هدم", "eat_food": "أكل", "drink_water": "شرب", "heal": "علاج", "open_map": "الخريطة",
 }
+## The gamepad. It always works beside the keys and is not changed by them.
+const PAD_BUTTONS := {
+	"jump": JOY_BUTTON_A, "interact": JOY_BUTTON_X, "turn_piece": JOY_BUTTON_Y, "build_open": JOY_BUTTON_Y,
+	"inventory": JOY_BUTTON_B, "craft_menu": JOY_BUTTON_BACK, "sprint": JOY_BUTTON_LEFT_STICK, "toggle_camera": JOY_BUTTON_RIGHT_STICK,
+	"ui_cancel": JOY_BUTTON_START, "upgrade_build": JOY_BUTTON_DPAD_UP, "demolish": JOY_BUTTON_DPAD_DOWN,
+	"heal": JOY_BUTTON_DPAD_LEFT, "open_map": JOY_BUTTON_DPAD_RIGHT,
+}
+const PAD_AXES := {
+	"move_left": [JOY_AXIS_LEFT_X, -1.0], "move_right": [JOY_AXIS_LEFT_X, 1.0],
+	"move_forward": [JOY_AXIS_LEFT_Y, -1.0], "move_back": [JOY_AXIS_LEFT_Y, 1.0],
+	"look_left": [JOY_AXIS_RIGHT_X, -1.0], "look_right": [JOY_AXIS_RIGHT_X, 1.0],
+	"look_up": [JOY_AXIS_RIGHT_Y, -1.0], "look_down": [JOY_AXIS_RIGHT_Y, 1.0],
+	"attack": [JOY_AXIS_TRIGGER_RIGHT, 1.0],
+}
+const PadCursor := preload("res://scripts/ui/pad_cursor.gd")
 const MOUSE := {MOUSE_BUTTON_LEFT: "الفأرة: الأيسر", MOUSE_BUTTON_RIGHT: "الفأرة: الأيمن", MOUSE_BUTTON_MIDDLE: "الفأرة: الأوسط",
 		MOUSE_BUTTON_XBUTTON1: "الفأرة: الجانبي 1", MOUSE_BUTTON_XBUTTON2: "الفأرة: الجانبي 2"}
 
@@ -33,6 +48,7 @@ const BUTTONS := {
 	"inventory": {"name": "حقيبة", "from": Vector2(1, 0), "at": Vector2(-166, 54), "r": 40.0, "page": "both"},
 	"craft_menu": {"name": "تصنيع", "from": Vector2(1, 0), "at": Vector2(-260, 54), "r": 40.0, "page": "both"},
 	"build_open": {"name": "بناء", "from": Vector2(1, 0), "at": Vector2(-354, 54), "r": 40.0, "page": "play"},
+	"open_map": {"name": "خريطة", "from": Vector2(1, 0), "at": Vector2(-448, 54), "r": 40.0, "page": "play"},
 }
 const MIN_SCALE := 0.7
 const MAX_SCALE := 1.6
@@ -57,6 +73,11 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	for action in ACTIONS:
 		_first[action] = InputMap.action_get_events(action)[0]
+	for action in ["look_left", "look_right", "look_up", "look_down"]:
+		InputMap.add_action(action, 0.15)
+	for action in PAD_BUTTONS.keys() + PAD_AXES.keys():
+		_add_pad(action)
+	add_child(PadCursor.new())
 	touch = _is_phone()
 	load_file()
 	if _is_phone():
@@ -91,9 +112,23 @@ func _input(event: InputEvent) -> void:
 		touch = true
 		changed.emit()
 	elif touch and not _is_phone() and event.device != InputEvent.DEVICE_ID_EMULATION \
-			and (event is InputEventKey or event is InputEventMouseButton) and event.pressed:
+			and (event is InputEventKey or event is InputEventMouseButton or event is InputEventJoypadButton) and event.pressed:
 		touch = false
 		changed.emit()
+
+
+static func _add_pad(action: String) -> void:
+	if PAD_BUTTONS.has(action):
+		var button := InputEventJoypadButton.new()
+		button.device = -1
+		button.button_index = PAD_BUTTONS[action]
+		InputMap.action_add_event(action, button)
+	if PAD_AXES.has(action):
+		var stick := InputEventJoypadMotion.new()
+		stick.device = -1
+		stick.axis = PAD_AXES[action][0]
+		stick.axis_value = PAD_AXES[action][1]
+		InputMap.action_add_event(action, stick)
 
 
 # --- keys ---
@@ -109,7 +144,7 @@ func key_name(action: String) -> String:
 
 static func name_of(event: InputEvent) -> String:
 	if event is InputEventMouseButton:
-		return MOUSE[event.button_index]
+		return TranslationServer.translate(MOUSE[event.button_index])
 	var code: Key = event.physical_keycode
 	# The letter printed on this keyboard (Y and Z are swapped on a German one).
 	var printed := OS.get_keycode_string(DisplayServer.keyboard_get_keycode_from_physical(code)) \
@@ -119,7 +154,7 @@ static func name_of(event: InputEvent) -> String:
 
 ## How a message names a control: the phone button or the key.
 func hint(action: String) -> String:
-	return "«%s»" % BUTTONS[action]["name"] if touch and BUTTONS.has(action) else key_name(action)
+	return "«%s»" % tr(BUTTONS[action]["name"]) if touch and BUTTONS.has(action) else key_name(action)
 
 
 ## A clean event for a key or mouse button, or null when it can not be used.
@@ -172,6 +207,7 @@ func _set_event(action: String, event: InputEvent) -> void:
 	Input.action_release(action)
 	InputMap.action_erase_events(action)
 	InputMap.action_add_event(action, event)
+	_add_pad(action)
 
 
 func reset_keys() -> void:

@@ -2,11 +2,10 @@ extends StaticBody3D
 ## Harvestable node: tree, rock, ore or barrel. Hits, yields and tools come
 ## from the shared data/seed/resource_nodes.json.
 
-enum Kind { TREE, ROCK, IRON, SULFUR, BARREL, HEMP, BERRY }
+enum Kind { TREE, ROCK, IRON, SULFUR, BARREL, HEMP, BERRY, HQM }
 
-const DATA_PATH := "res://data/seed/resource_nodes.json"
-const TYPES := ["tree", "rock", "iron", "sulfur", "barrel", "hemp", "berry_bush"]
-const TOOLS := {"Axe": "stone_hatchet", "Pickaxe": "stone_pickaxe"}
+const DATA_PATHS := ["res://data/seed/resource_nodes.json", "res://data/island/resource_nodes.json"]
+const TYPES := ["tree", "rock", "iron", "sulfur", "barrel", "hemp", "berry_bush", "hqm"]
 
 static var _data: Dictionary = {}
 
@@ -23,10 +22,8 @@ var hits_left := 3
 
 static func definition(node_kind: int) -> Dictionary:
 	if _data.is_empty():
-		var parsed = JSON.parse_string(FileAccess.get_file_as_string(DATA_PATH))
-		if parsed is Dictionary:
-			for entry in parsed.get("nodes", []):
-				_data[entry["nodeType"]] = entry
+		for entry in GameItems.read_rows(DATA_PATHS, "nodes"):
+			_data[entry["nodeType"]] = entry
 	return _data.get(TYPES[node_kind], {})
 
 
@@ -50,6 +47,8 @@ func _ready() -> void:
 				ore = Color(0.80, 0.48, 0.30)
 			elif kind == Kind.SULFUR:
 				ore = Color(0.95, 0.85, 0.30)
+			elif kind == Kind.HQM:
+				ore = Color(0.55, 0.78, 0.88)
 			mesh_root.add_child(GameModels.show(GameModels.rock(variant, ore), 0.03))
 			box.size = Vector3(1.9, 1.5, 1.7)
 	_shape.shape = box
@@ -67,12 +66,17 @@ func _tree_mesh() -> ArrayMesh:
 	return GameModels.broadleaf(variant % 3) if variant % 3 == 0 else GameModels.pine(variant % 3)
 
 
-## The tool item that doubles the yield ("" = none).
-func best_tool() -> String:
-	return TOOLS.get(definition(kind).get("requiredTool", ""), "")
+## "Axe", "Pickaxe" or "": the tools that give more (see Weapons.TOOLS).
+func tool_group() -> String:
+	return definition(kind).get("requiredTool", "")
 
 
-## What one hit gives. `power` multiplies the yield (2 with the right tool).
+## The hardest ore does not even scratch under a stone tool.
+func too_hard_for(power: int) -> bool:
+	return power < int(definition(kind).get("needsPower", 1))
+
+
+## What one hit gives. `power` multiplies the yield (see Weapons).
 func drops(power: int = 1) -> Dictionary:
 	if hits_left <= 0:
 		return {}

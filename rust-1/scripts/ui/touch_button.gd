@@ -57,7 +57,7 @@ func _draw() -> void:
 	else:
 		_glyph(GLYPHS.get(id, "ok"), up, radius * 0.56)
 	if not caption.is_empty():
-		_text(caption, Vector2(0, radius * 0.72), int(clampf(radius * 0.36, 15, 26)))
+		_text(tr(caption), Vector2(0, radius * 0.72), int(clampf(radius * 0.36, 15, 26)))
 
 
 func _text(text: String, at: Vector2, font_size: int) -> void:

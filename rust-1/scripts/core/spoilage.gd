@@ -13,6 +13,7 @@ const PENALTY := {
 	"berry": 8,
 	"raw_meat": 15,
 	"cooked_meat": 25,
+	"fried_egg": 10, "carrot": 5, "stew": 20,
 }
 
 

@@ -1,0 +1,5 @@
+{
+  "nodes": [
+    { "nodeType": "hqm", "resourceItemId": "hqm", "nodeHealth": 6, "yieldPerHit": 2, "respawnTimeSeconds": 400, "requiredTool": "Pickaxe", "needsPower": 3 }
+  ]
+}

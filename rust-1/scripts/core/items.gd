@@ -6,46 +6,34 @@ extends RefCounted
 ## Source: res://data/seed/items.json + consumables.json
 ## (copies of unity/RustgameUnity/Assets/_Project/Data/Seed/*.json — a CI
 ## check keeps the copies byte-identical).
+## data/island/ adds what only this game has (beds, swords, clothes, ...).
 
-const ITEMS_PATH := "res://data/seed/items.json"
-const CONSUMABLES_PATH := "res://data/seed/consumables.json"
+const ITEMS_PATHS := ["res://data/seed/items.json", "res://data/island/items.json"]
+const CONSUMABLES_PATHS := ["res://data/seed/consumables.json", "res://data/island/consumables.json"]
 
 static var _items: Dictionary = {}
 static var _consumables: Dictionary = {}
 static var _loaded := false
 
 
-static func _load_json(path: String, key: String) -> Variant:
-	var data = null
-	# 1) the imported resource (works in an exported build)
-	if ResourceLoader.exists(path):
-		var res = load(path)
-		if res != null:
-			data = res.get("data")
-	# 2) the raw file (works in the editor / headless script runs)
-	if data == null and FileAccess.file_exists(path):
-		data = JSON.parse_string(FileAccess.get_file_as_string(path))
-	if data is Dictionary:
-		return data.get(key, [])
-	return null
+## The rows of one list in several JSON files, joined.
+static func read_rows(paths: Array, key: String) -> Array:
+	var rows := []
+	for path: String in paths:
+		var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if data is Dictionary and data.get(key) is Array:
+			rows.append_array(data[key])
+	return rows
 
 
 static func _ensure_loaded() -> void:
 	if _loaded:
 		return
 	_loaded = true
-
-	var items_data = _load_json(ITEMS_PATH, "items")
-	if items_data is Array:
-		for entry in items_data:
-			if entry is Dictionary:
-				_items[entry.get("id", "")] = entry
-
-	var consumables_data = _load_json(CONSUMABLES_PATH, "consumables")
-	if consumables_data is Array:
-		for entry in consumables_data:
-			if entry is Dictionary:
-				_consumables[entry.get("itemId", "")] = entry
+	for entry in read_rows(ITEMS_PATHS, "items"):
+		_items[entry["id"]] = entry
+	for entry in read_rows(CONSUMABLES_PATHS, "consumables"):
+		_consumables[entry["itemId"]] = entry
 
 
 ## The known item ids (a Dictionary keyed by id) — pass it to StorageInventory

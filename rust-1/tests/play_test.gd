@@ -29,7 +29,7 @@ class ErrorCatcher extends Logger:
 		return out
 
 
-const KEY := "play_test"  # never the player's own save
+var KEY := "play_test"  # never the player's own save
 const SaveSystem := preload("res://scripts/core/save_system.gd")
 
 var _catcher := ErrorCatcher.new()
@@ -53,7 +53,7 @@ func _run() -> void:
 	await process_frame
 	_inv = root.get_node("Inventory")
 	_controls = root.get_node("Controls")
-	_controls.path = "user://play_test_controls.cfg"  # never the player's own keys
+	_controls.path = "user://%s_controls.cfg" % KEY  # never the player's own keys
 	_controls.reset_keys()
 	_controls.reset_touch()
 	BuildRules_ = load("res://scripts/core/build_rules.gd")
@@ -67,7 +67,21 @@ func _run() -> void:
 	_player = _world.get_node("Player")
 	_hud = _world.get_node("HUD")
 	_no_errors("the world opens")
+	_world.wildlife.enabled = false  # nothing bites while the rest is tested
+	_world.wildlife.clear()
+	_player.place_at(Vector3(0, _world.terrain.height_at(0, 0) + 0.2, 0))
+	await _frames(20)
 
+	await _tests()
+	DirAccess.remove_absolute(_controls.path)
+
+	print("")
+	print("%s — %d passed, %d failed." % ["ALL GREEN" if _failed == 0 else "FAILED", _passed, _failed])
+	quit(0 if _failed == 0 else 1)
+
+
+## adventure_test.gd plays other things in the same way.
+func _tests() -> void:
 	_test_arabic_screen()
 	await _test_bag()
 	await _test_crafting()
@@ -94,11 +108,6 @@ func _run() -> void:
 	await _test_arrange()
 	await _test_save_and_continue()
 	await _test_menu()
-	DirAccess.remove_absolute(_controls.path)
-
-	print("")
-	print("%s — %d passed, %d failed." % ["ALL GREEN" if _failed == 0 else "FAILED", _passed, _failed])
-	quit(0 if _failed == 0 else 1)
 
 
 # --- helpers ---
@@ -195,9 +204,21 @@ func _test_crafting() -> void:
 	menu.job["left"] = 0.01
 	await _frames(3)
 	_check(_inv.count("building_plan") == 2 and menu.job.is_empty(), "the second one too, then it stops")
-	menu.recipe = "spear"
+	menu.recipe = "bow"
+	menu.amount = 1
 	_inv.add("wood", 300)
-	_check(not menu.start_job(), "things without a use cannot be crafted yet")
+	_inv.add("cloth", 100)
+	_check(menu.start_job(), "a bow needs no bench")
+	menu._cancel_job()
+	menu.recipe = "sword"
+	_inv.add("frag", 500)
+	_inv.add("hqm", 50)
+	_inv.add("leather", 50)
+	_check(not menu.start_job(), "a sword needs an anvil")
+	var anvil: Node = _world.add_structure("Anvil", _player.global_position + Vector3(2, 0, 0), 0.0)
+	_check(menu.start_job(), "and next to one it can be made")
+	menu._cancel_job()
+	anvil.free()
 	_no_errors("crafting")
 
 
@@ -371,7 +392,8 @@ func _test_arabic_screen() -> void:
 	_world.menu.open("craft")
 	var outside := 0
 	for node: Control in _world.menu._root.find_children("*", "Button", true, false):
-		outside += int(not screen.encloses(node.get_global_rect()))
+		var scrolls := not node.find_parent("*ScrollContainer*") == null
+		outside += int(not scrolls and not screen.encloses(node.get_global_rect()))
 	_check(outside == 0, "the crafting buttons are on the screen in Arabic (%d outside)" % outside)
 	_world.menu.close()
 
@@ -556,7 +578,7 @@ func _test_belt() -> void:
 	_inv.add("canned_food", 2)
 	_inv.add("bandage", 2)
 	await _key(KEY_1)
-	_check(_player.hand() == "stone_hatchet" and _player._held == "stone_hatchet", "1 takes the hatchet into the hand")
+	_check(_player.hand() == "stone_hatchet" and _player._hands.item == "stone_hatchet", "1 takes the hatchet into the hand")
 	_check(_hud._in_hand.text == "فأس حجري", "its name stands above the belt")
 	var tree: Node
 	for node in _world._live_nodes.values():
@@ -821,9 +843,7 @@ func _test_night() -> void:
 	_world._time_of_day = 0.6
 	await _frames(60)
 	_check(_player.temperature < 80.0, "the night is cold (%.1f)" % _player.temperature)
-	var fire: Node3D = load("res://scenes/world/bonfire.tscn").instantiate()
-	_world.add_child(fire)
-	fire.global_position = _player.global_position
+	var fire: Node3D = _world.add_structure("Bonfire", _player.global_position, 0.0)
 	var before: float = _player.temperature
 	await _frames(30)
 	_check(_player.temperature > before, "a bonfire warms the player")

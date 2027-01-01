@@ -5,15 +5,19 @@ const TouchControls := preload("res://scripts/ui/touch_controls.gd")
 const Crafting := preload("res://scripts/core/crafting.gd")
 const Items := preload("res://scripts/core/items.gd")
 
-const TABS := [["all", "الكل"], ["tools", "أدوات"], ["weapons", "أسلحة"], ["build", "بناء"], ["care", "طب ونجاة"]]
+const TABS := [["all", "الكل"], ["tools", "أدوات"], ["weapons", "أسلحة"], ["build", "بناء"], ["home", "معيشة"], ["care", "طب وثياب"]]
 ## recipe id -> tab, in the order they are shown.
 const RECIPES := {
 	"stone_axe": "tools", "stone_pickaxe": "tools", "hammer": "tools", "torch": "tools", "building_plan": "tools",
-	"campfire": "care", "wooden_door": "build", "wooden_box": "build", "bandage": "care", "syringe": "care",
-	"spear": "weapons", "bow": "weapons", "machete": "weapons", "furnace": "build", "lock": "build",
+	"spear": "weapons", "campfire": "home", "bed": "home", "wooden_box": "build", "wooden_door": "build",
+	"workbench": "build", "bow": "weapons", "arrow": "weapons", "club": "weapons", "bandage": "care", "cloth_suit": "care",
+	"leather_suit": "care", "palisade": "build", "spikes": "build", "bridge": "build", "farm": "home", "seeds": "home",
+	"rain_collector": "home", "drying_rack": "home", "map": "tools", "furnace": "build", "anvil": "build",
+	"iron_axe": "tools", "iron_pickaxe": "tools", "compass": "tools", "shield": "weapons", "crossbow": "weapons",
+	"bolt": "weapons", "machete": "weapons", "gate": "build", "watchtower": "build", "cooking_pot": "home",
+	"winter_coat": "care", "syringe": "care", "sword": "weapons", "metal_armor": "care",
 }
-## These have no use in the game yet, so nobody should pay for them.
-const SOON := ["spear", "bow", "machete", "furnace", "lock"]
+const BENCHES := {"Workbench": "طاولة العمل", "Anvil": "السندان"}
 const SIZE := Vector2(1100, 610)
 
 var mode := ""  # "", "bag", "craft" or "storage"
@@ -30,6 +34,7 @@ var _shade: ColorRect
 var _progress: Panel
 var _job_tag: Label
 var _dirty := false
+var _seen := 0  # the contents of the open box, to notice a change
 # a phone gets a bigger screen with fewer cards, which scrolls
 var _big := false
 var _size := SIZE
@@ -54,11 +59,13 @@ func _ready() -> void:
 	Controls.changed.connect(move_tag)
 	move_tag.call()
 	Inventory.changed.connect(func() -> void: _dirty = true)
+	Inventory.worn_changed.connect(func() -> void: _dirty = true)
 	GameEvents.storage_opened.connect(_on_storage_opened)
 
 
 func _process(delta: float) -> void:
 	_run_job(delta)
+	_watch_fixture()
 	if mode == "storage" and (not is_instance_valid(_box) or _box.is_queued_for_deletion()
 			or _box.global_position.distance_to(world.player.global_position) > 7.0):
 		close()
@@ -67,6 +74,18 @@ func _process(delta: float) -> void:
 	if _dirty and not mode.is_empty():
 		_draw()
 	_dirty = false
+
+
+## The open fire or furnace goes on working: show it.
+func _watch_fixture() -> void:
+	if mode != "storage" or not is_instance_valid(_box) or not _box is Fixture or _box.processor == null:
+		return
+	if _progress:
+		_progress.size.x = maxf(1.0, (_side_width - 20.0) * _box.processor.progress())
+	var now: int = _box.storage.items.hash()
+	if now != _seen:
+		_seen = now
+		_dirty = true
 
 
 # --- opening and closing ---
@@ -175,14 +194,14 @@ func _card(parent: Node, r: Rect2, on: bool, action: Callable) -> Button:
 	return card
 
 
-## The part right of the side panel. On a phone it scrolls with the finger.
+## The part right of the side panel. It scrolls when there are too many cards.
 func _cards_area(frame: Control, page: String, tall: float) -> Control:
 	var from := _side_width + 32.0
 	var r := Rect2(from, 74, _size.x - from - 14.0, _size.y - 88.0)
 	var inside := Control.new()
 	inside.mouse_filter = Control.MOUSE_FILTER_PASS
 	inside.custom_minimum_size = Vector2(r.size.x, tall)
-	if not _big:
+	if not _big and tall <= r.size.y:
 		inside.position = r.position
 		inside.size = r.size
 		frame.add_child(inside)
@@ -205,29 +224,31 @@ static func _slot(i: int, columns: int, wide: float, card: Vector2, gap: float) 
 
 
 func _draw_crafting(frame: Control) -> void:
-	var tab := Vector2(108, 46) if _big else Vector2(90, 34)
+	var tab := Vector2(98, 46) if _big else Vector2(88, 34)
 	for i in TABS.size():
 		var on: bool = TABS[i][0] == _tab
-		UiKit.button(frame, Rect2(Vector2(_size.x - 350 - tab.x - i * (tab.x + 8), 37 - tab.y * 0.5), tab),
+		UiKit.button(frame, Rect2(Vector2(_size.x - 342 - tab.x - i * (tab.x + 6), 37 - tab.y * 0.5), tab),
 				UiKit.style(UiKit.ACCENT if on else Color(1, 1, 1, 0.08), int(tab.y * 0.5)),
 				_on_tab.bind(TABS[i][0]), TABS[i][1], _f(14), UiKit.INK if on else UiKit.SOFT)
 	var ids := RECIPES.keys().filter(func(id: String) -> bool: return _tab == "all" or RECIPES[id] == _tab)
+	var bench := {"": true, "Workbench": world.has_bench("Workbench"), "Anvil": world.has_bench("Anvil")}
 	var columns := 4 if _big else 5
 	var wide := _size.x - _side_width - 46.0
 	var size := Vector2((wide + 10.0) / columns - 10.0, 204.0 if _big else 166.0)
 	var area := _cards_area(frame, "craft " + _tab, ceili(ids.size() / float(columns)) * (size.y + 10.0))
 	for i in ids.size():
 		var id: String = ids[i]
-		var ready := Crafting.can_craft(Crafting.get_recipe(id), Inventory)
-		var soon: bool = id in SOON
+		var data := Crafting.get_recipe(id)
+		var here: bool = bench[Crafting.station_of(data)]
+		var ready := here and Crafting.can_craft(data, Inventory)
 		var item := _result_of(id)
 		var card := _card(area, _slot(i, columns, wide, size, 10.0), id == recipe, _on_recipe.bind(id))
 		var picture := size.y - (80.0 if _big else 66.0)
-		UiKit.icon(card, ItemIcons.item(item), Rect2((size.x - picture) * 0.5, 4, picture, picture), soon or not ready)
-		UiKit.label(card, Texts.item(item), Rect2(0, picture + 4, size.x, 28), _f(15), Color.WHITE if ready and not soon else UiKit.SOFT,
+		UiKit.icon(card, ItemIcons.item(item), Rect2((size.x - picture) * 0.5, 4, picture, picture), not ready)
+		UiKit.label(card, Texts.item(item), Rect2(0, picture + 4, size.x, 28), _f(15), Color.WHITE if ready else UiKit.SOFT,
 				HORIZONTAL_ALIGNMENT_CENTER, true)
-		UiKit.label(card, "قريبًا" if soon else ("جاهز للصنع" if ready else "مواد ناقصة"), Rect2(0, size.y - 36, size.x, 26), _f(13),
-				UiKit.SOFT if soon else (UiKit.GOOD if ready else UiKit.BAD))
+		var state: String = "جاهز للصنع" if ready else ("مواد ناقصة" if here else BENCHES[data["station"]])
+		UiKit.label(card, state, Rect2(0, size.y - 36, size.x, 26), _f(13), UiKit.GOOD if ready else (UiKit.BAD if here else UiKit.SOFT))
 	_draw_recipe(frame)
 
 
@@ -268,16 +289,18 @@ func _draw_recipe(frame: Control) -> void:
 				UiKit.GOOD if Inventory.count(id) >= want else UiKit.BAD, HORIZONTAL_ALIGNMENT_LEFT, true
 				).text_direction = Control.TEXT_DIRECTION_LTR
 		y += line + 6.0
-	if recipe in SOON:
-		UiKit.label(side, "سيصبح مفيدًا في تحديث قادم", Rect2(16, end - 74, wide, 58), _f(16), UiKit.SOFT)
+	var bench := Crafting.station_of(data)
+	if not bench.is_empty() and not world.has_bench(bench):
+		UiKit.label(side, tr("يُصنع قرب %s") % tr(BENCHES[bench]), Rect2(16, end - 74, wide, 58), _f(18), UiKit.ACCENT,
+				HORIZONTAL_ALIGNMENT_CENTER, true)
 		return
 	if not job.is_empty():
 		var bar := UiKit.button(side, Rect2(16, end - 74, wide, 58), UiKit.style(Color(1, 1, 1, 0.10), 14), _cancel_job)
 		_progress = UiKit.panel(bar, Rect2(0, 0, 1, 58), UiKit.style(Color(UiKit.ACCENT, 0.75), 14))
-		UiKit.label(bar, "يُصنع: %s — انقر للإلغاء" % Texts.item(_result_of(job["id"])), Rect2(0, 0, wide, 58), 18 if _big else 16,
+		UiKit.label(bar, tr("يُصنع: %s — انقر للإلغاء") % Texts.item(_result_of(job["id"])), Rect2(0, 0, wide, 58), 18 if _big else 16,
 				Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
 		return
-	UiKit.label(side, "وقت الصنع: %d ث" % (int(data.get("craftTime", 1)) * amount), Rect2(16, end - 106, wide, 26), _f(14), UiKit.SOFT)
+	UiKit.label(side, tr("وقت الصنع: %d ث") % (int(data.get("craftTime", 1)) * amount), Rect2(16, end - 106, wide, 26), _f(14), UiKit.SOFT)
 	var able := Crafting.can_craft(data, Inventory, amount)
 	var step := 58.0 if _big else 42.0
 	var make := UiKit.button(side, Rect2(16, end - 74, wide - step * 2.0 - 58.0, 58), UiKit.style(UiKit.ACCENT if able else Color(1, 1, 1, 0.12), 14),
@@ -313,11 +336,12 @@ func _draw_item(frame: Control) -> void:
 	var wide := _side_width - 32.0
 	var item := Inventory.bag().at(_picked)
 	if item.is_empty():
+		_draw_worn(side)
 		var help := "المس غرضًا لتراه\nواسحبه لتنقله" if _big else "انقر على غرض لتراه\nواسحبه لتنقله\nShift مع السحب: النصف فقط\nالزر الأيمن: نقل سريع"
-		UiKit.label(side, help, Rect2(16, 130, wide, 200), _f(17), UiKit.SOFT)
+		UiKit.label(side, help, Rect2(16, 250, wide, 200), _f(17), UiKit.SOFT)
 		return
 	var id: String = item["id"]
-	_draw_head(side, id, "العدد: %d" % item["count"])
+	_draw_head(side, id, "فاسد! أكله يؤذيك" if Inventory.is_spoiled(id) else tr("العدد: %d") % item["count"])
 	var end := side.size.y
 	var half := (wide - 10.0) * 0.5
 	var plain := UiKit.style(Color(1, 1, 1, 0.12), 12)
@@ -327,10 +351,27 @@ func _draw_item(frame: Control) -> void:
 	var text := ""
 	if world.player.is_usable(id):
 		text = "استخدم"
-	elif world.player.Builder.FREE.has(id) or SlotInventory.is_handy(id):
+	elif not Clothing.part_of(id).is_empty():
+		text = "البسه"
+	elif Fixtures.ALL.has(id) or SlotInventory.is_handy(id):
 		text = "أمسكه بيدك"
 	if not text.is_empty():
 		UiKit.button(side, Rect2(16, end - 74, wide, 58), UiKit.style(UiKit.ACCENT, 14), use_picked, text, 23, UiKit.INK)
+
+
+## What the player wears, above the help text. A click takes it off.
+func _draw_worn(side: Control) -> void:
+	var wide := _side_width - 32.0
+	UiKit.label(side, "ما ترتديه", Rect2(16, 10, wide, 34), _f(17), UiKit.ACCENT, HORIZONTAL_ALIGNMENT_CENTER, true)
+	var half := (wide - 10.0) * 0.5
+	for i in 2:
+		var part: String = ["body", "shield"][i]
+		var id: String = Inventory.worn[part]
+		var card := _card(side, Rect2(16 + (1 - i) * (half + 10.0), 50, half, 170), false, Inventory.take_off.bind(part))
+		UiKit.label(card, ["الثياب", "الدرع"][i] if id.is_empty() else Texts.item(id), Rect2(0, 130, half, 34), _f(15),
+				UiKit.SOFT if id.is_empty() else Color.WHITE)
+		if not id.is_empty():
+			UiKit.icon(card, ItemIcons.item(id), Rect2((half - 120.0) * 0.5, 8, 120, 120))
 
 
 func _draw_storage(frame: Control) -> void:
@@ -339,14 +380,23 @@ func _draw_storage(frame: Control) -> void:
 	var wide := _side_width - 20.0
 	var store: SlotInventory = _box.storage
 	var rows := ceili(store.max_slots / 3.0)
-	var size := Vector2((wide + 8.0) / 3.0 - 8.0, minf(122.0 if _big else 96.0, (side.size.y - 106.0) / rows - 8.0))
+	var size := Vector2((wide + 8.0) / 3.0 - 8.0, minf(122.0 if _big else 96.0, (side.size.y - 130.0) / rows - 8.0))
 	for i in store.max_slots:
 		SlotView.make(side, Rect2(Vector2(10, 12) + Vector2(i % 3, i / 3) * (size + Vector2(8, 8)), size), store, i, false, self)
 	var note := "المس غرضًا لنقله، أو اسحبه" if _big else "انقر على غرض لنقله، أو اسحبه"
 	if _box.has_method("piece_id"):
 		var need: Dictionary = world.upkeep_of(_box)
-		note = "تحمي حتى 25 مترًا حولها\nالصيانة كل يوم: %s" % ("مجانية" if need.is_empty() else Texts.cost(need))
+		note = tr("تحمي حتى 25 مترًا حولها\nالصيانة كل يوم: %s") % ("مجانية" if need.is_empty() else Texts.cost(need))
+	elif _box is Fixture and _box.def.has("note"):
+		note = _box.def["note"]
+		_draw_progress(side, wide)
 	UiKit.label(side, note, Rect2(10, side.size.y - 86, wide, 76), 18 if _big else 15, UiKit.SOFT)
+
+
+## How far the meat, the ore or the harvest is.
+func _draw_progress(side: Control, wide: float) -> void:
+	UiKit.panel(side, Rect2(10, side.size.y - 118, wide, 18), UiKit.style(Color(1, 1, 1, 0.10), 9))
+	_progress = UiKit.panel(side, Rect2(10, side.size.y - 118, 1, 18), UiKit.style(UiKit.ACCENT, 9))
 
 
 # --- clicks ---
@@ -407,6 +457,9 @@ func use_picked() -> void:
 		if not world.player._is_full(id):
 			world.player.use_item(id)
 		_dirty = true
+	elif not Clothing.part_of(id).is_empty():
+		Inventory.wear(_picked)
+		_dirty = true
 	else:
 		var slot := _picked
 		close()
@@ -421,7 +474,8 @@ static func _result_of(id: String) -> String:
 
 func start_job() -> bool:
 	var data := Crafting.get_recipe(recipe)
-	if not job.is_empty() or recipe in SOON or not Crafting.can_craft(data, Inventory, amount):
+	var bench := Crafting.station_of(data)
+	if not job.is_empty() or not Crafting.can_craft(data, Inventory, amount) or (not bench.is_empty() and not world.has_bench(bench)):
 		return false
 	var time := maxf(0.1, float(data.get("craftTime", 1)))
 	job = {"id": recipe, "left": time, "time": time, "count": amount}
@@ -446,14 +500,15 @@ func _run_job(delta: float) -> void:
 		if not result["ok"]:
 			job = {}
 			return
-		GameEvents.show_message("تم صنع: %s" % Texts.item(_result_of(job["id"])))
+		Sound.play("craft")
+		GameEvents.show_message(tr("تم صنع: %s") % Texts.item(_result_of(job["id"])))
 		job["count"] -= 1
 		job["left"] = job["time"]
 		if job["count"] <= 0:
 			job = {}
 			_dirty = true
 			return
-	if _progress:
+	if _progress and mode == "craft":
 		_progress.size.x = (_side_width - 32.0) * (1.0 - job["left"] / job["time"])
 	_job_tag.visible = mode.is_empty()
-	_job_tag.text = "يُصنع: %s ×%d — %d ث" % [Texts.item(_result_of(job["id"])), job["count"], ceili(job["left"])]
+	_job_tag.text = tr("يُصنع: %s ×%d — %d ث") % [Texts.item(_result_of(job["id"])), job["count"], ceili(job["left"])]
