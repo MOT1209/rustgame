@@ -9,7 +9,7 @@ const FILE := "user://controls.cfg"
 ## action -> name, in the order of the settings screen. The first keys are in project.godot.
 const ACTIONS := {
 	"move_forward": "إلى الأمام", "move_back": "إلى الخلف", "move_right": "إلى اليمين", "move_left": "إلى اليسار",
-	"jump": "قفز", "sprint": "جري", "attack": "ضرب واستخدام ووضع", "interact": "تفاعل وقطع البناء", "toggle_camera": "تغيير الكاميرا",
+	"jump": "قفز", "crouch": "انحناء", "sprint": "جري", "attack": "ضرب واستخدام ووضع", "interact": "تفاعل وقطع البناء", "toggle_camera": "تغيير الكاميرا",
 	"inventory": "الحقيبة", "craft_menu": "التصنيع", "build_open": "مخطط البناء", "turn_piece": "تدوير القطعة",
 	"upgrade_build": "ترقية وإصلاح", "demolish": "هدم", "eat_food": "أكل", "drink_water": "شرب", "heal": "علاج",
 }
@@ -21,6 +21,7 @@ const MOUSE := {MOUSE_BUTTON_LEFT: "الفأرة: الأيسر", MOUSE_BUTTON_RI
 const BUTTONS := {
 	"stick": {"name": "عصا المشي", "from": Vector2(0, 1), "at": Vector2(200, -190), "r": 112.0, "page": "both"},
 	"sprint": {"name": "جري", "from": Vector2(0, 1), "at": Vector2(200, -366), "r": 42.0, "page": "both"},
+	"crouch": {"name": "انحناء", "from": Vector2(0, 1), "at": Vector2(336, -322), "r": 40.0, "page": "both"},
 	"attack": {"name": "ضرب", "from": Vector2(1, 1), "at": Vector2(-160, -145), "r": 78.0, "page": "both"},
 	"jump": {"name": "قفز", "from": Vector2(1, 1), "at": Vector2(-80, -300), "r": 52.0, "page": "both"},
 	"interact": {"name": "تفاعل", "from": Vector2(1, 1), "at": Vector2(-315, -118), "r": 54.0, "page": "play"},
@@ -45,6 +46,14 @@ var mouse_speed := 1.0
 var touch_speed := 1.0
 var button_size := 1.0
 var button_alpha := 0.75
+var sound := 0.8:
+	set(value):
+		sound = value
+		Sfx.set_volume("Sounds", value)
+var music := 0.6:
+	set(value):
+		music = value
+		Sfx.set_volume("Music", value)
 var left_handed := false
 var vibrate := true
 ## button id -> Vector3(x and y as a part of the screen, own scale). Only what the player moved.
@@ -242,7 +251,7 @@ func save_file() -> void:
 	var file := ConfigFile.new()
 	for action in ACTIONS:
 		file.set_value("keys", action, _write(event_of(action)))
-	for entry in ["mouse_speed", "touch_speed", "button_size", "button_alpha", "left_handed", "vibrate", "layout"]:
+	for entry in ["mouse_speed", "touch_speed", "button_size", "button_alpha", "left_handed", "vibrate", "layout", "sound", "music"]:
 		file.set_value("settings", entry, get(entry))
 	if file.save(path) != OK:
 		push_warning("the controls could not be saved")
@@ -268,6 +277,8 @@ func load_file() -> void:
 	touch_speed = _number(file, "touch_speed", 0.3, 3.0)
 	button_size = _number(file, "button_size", MIN_SCALE, 1.4)
 	button_alpha = _number(file, "button_alpha", 0.2, 1.0)
+	sound = _number(file, "sound", 0.0, 1.0)
+	music = _number(file, "music", 0.0, 1.0)
 	left_handed = file.get_value("settings", "left_handed", false) == true
 	vibrate = file.get_value("settings", "vibrate", true) == true
 	layout = {}

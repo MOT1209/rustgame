@@ -14,6 +14,13 @@ const PauseMenu := preload("res://scripts/ui/pause_menu.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 const Config := preload("res://scripts/core/config.gd")
 
+const Place := preload("res://scripts/world/place.gd")
+const SkyWeather := preload("res://scripts/world/sky_weather.gd")
+const QuestLog := preload("res://scripts/world/quest_log.gd")
+## Where the places stand and which way they look.
+const PLACES := {"relay": [Vector2(18, 96), 0.15], "lab": [Vector2(-92, -40), -1.95]}
+const Wildlife := preload("res://scripts/world/wildlife.gd")
+
 const LAND_RADIUS := 118.0
 const TREE_COUNT := 210
 const ROCK_COUNT := 46
@@ -45,11 +52,17 @@ const STRUCTURES := {
 	"Bonfire": preload("res://scenes/world/bonfire.tscn"),
 	"Box": preload("res://scenes/world/storage_box.tscn"),
 }
+const Station := preload("res://scripts/world/station.gd")
+## Placed things that are built in code: see Station.make.
+const STATIONS := ["furnace", "recycler", "workbench", "workbench2", "research_table", "bed", "shelf", "lantern", "rug",
+		"high_fence", "fence_gate", "sack"]
 const BuildingPiece := preload("res://scripts/world/building_piece.gd")
 const CUPBOARD_RADIUS := 25.0
 
 ## Set by the main menu: load the saved game instead of starting a new one.
 static var continue_saved := false
+## The look chosen for a new game.
+static var new_look := {}
 
 @export var world_seed := 2027
 ## Tests point this at their own file.
@@ -57,6 +70,12 @@ static var continue_saved := false
 
 var day := 1
 var menu: GameMenu
+var wildlife: Wildlife
+var weather: SkyWeather
+var quests: QuestLog
+var places: Dictionary = {}
+## The bag that lies where the player last died, or null.
+var sack: Node3D
 var rules := BuildRules.new()
 ## Harvested nodes and collected loot: number -> seconds until it is back.
 var regrowing: Dictionary = {}
@@ -74,6 +93,7 @@ var _grass: Array[MultiMeshInstance3D] = []
 var _time_of_day := Config.DAY_START_TIME / Config.DAY_LENGTH
 var _rng := RandomNumberGenerator.new()
 var _sky: ShaderMaterial
+var _lamp_wait := 0.0
 
 @onready var sun: DirectionalLight3D = $Sun
 @onready var world_env: WorldEnvironment = $WorldEnvironment
@@ -82,6 +102,7 @@ var _sky: ShaderMaterial
 
 
 func _ready() -> void:
+	add_to_group("world")
 	var saved := SaveSystem.read(save_key) if continue_saved else {}
 	continue_saved = false
 	Inventory.reset()
@@ -96,10 +117,21 @@ func _ready() -> void:
 	_spawn_loot()
 	_spawn_grass()
 	_spawn_plants()
+	wildlife = Wildlife.new()
+	wildlife.name = "Wildlife"
+	add_child(wildlife)
+	_spawn_places()
+	weather = SkyWeather.new()
+	add_child(weather)
+	quests = QuestLog.new()
+	add_child(quests)
+	if OS.has_feature("mobile"):
+		sun.directional_shadow_max_distance = 45.0
 	menu = GameMenu.new()
 	add_child(menu)
 	add_child(PauseMenu.new())
 	add_child(TouchControls.new())
+	player.set_look(new_look)
 	if saved.is_empty():
 		GameEvents.show_message("اجمع الخشب والحجر، ثم اضغط %s للتصنيع" % Controls.hint("craft_menu"))
 	else:
@@ -129,9 +161,9 @@ func _notification(what: int) -> void:
 # --- things the player builds ---
 
 func add_structure(kind: String, pos: Vector3, turn: float, items = []) -> Node3D:
-	if not STRUCTURES.has(kind):
+	if not STRUCTURES.has(kind) and not kind in STATIONS:
 		return null
-	var node: Node3D = STRUCTURES[kind].instantiate()
+	var node: Node3D = STRUCTURES[kind].instantiate() if STRUCTURES.has(kind) else Station.make(kind)
 	node.set_meta("structure", kind)
 	node.position = pos
 	node.rotation.y = turn
@@ -146,6 +178,14 @@ func _fill_storage(node: Node, items) -> void:
 		node.storage.load_array(items)
 
 
+## Everything the player carried waits where he died.
+func drop_sack(at: Vector3, items: Array) -> void:
+	if items.is_empty():
+		return
+	at.y = maxf(at.y if at.y > -40.0 else 0.0, maxf(terrain.height_at(at.x, at.z), -0.5))
+	sack = add_structure("sack", at, 0.0, items)
+
+
 ## A house piece in a slot of the building grid.
 func add_piece(entry: Dictionary, tier := "Twig", saved := {}) -> Node3D:
 	rules.add(entry)
@@ -155,13 +195,15 @@ func add_piece(entry: Dictionary, tier := "Twig", saved := {}) -> Node3D:
 	add_child(piece)
 	if saved.has("health"):
 		piece.set_tier(tier, saved["health"])
+	if not saved.is_empty():
+		piece.age = float(saved.get("age", BuildingPiece.FREE_TIME))
 	if saved.get("open", false) == true:
 		piece.is_open = true
 	if saved.get("door", false) == true:
 		piece.hang_door()
 	if piece.storage:
 		_fill_storage(piece, saved.get("items", []))
-	if entry["piece"] == "foundation":
+	if entry["piece"] in BuildRules.GROUND:
 		_clear_grass(piece.position)
 	return piece
 
@@ -224,6 +266,9 @@ func blocked_reason(cell: Vector2i) -> String:
 		return "لا يمكن البناء على الشارع"
 	if at.distance_to(STATION) < 14.0:
 		return "المكان محجوز"
+	for id in PLACES:
+		if at.distance_to(PLACES[id][0]) < 18.0:
+			return "المكان محجوز"
 	for cabin in CABINS:
 		if at.distance_to(cabin[0]) < 7.0:
 			return "المكان محجوز"
@@ -324,7 +369,19 @@ func _is_free(pos: Vector3) -> bool:
 			return false
 	return true
 
+## Every lamp is worked out for the whole ground, so the far ones are off.
+func _dim_far_lights(delta: float) -> void:
+	_lamp_wait -= delta
+	if _lamp_wait > 0.0:
+		return
+	_lamp_wait = 0.5
+	var eyes := player.global_position
+	for lamp: Light3D in get_tree().get_nodes_in_group("far_light"):
+		lamp.visible = lamp.global_position.distance_squared_to(eyes) < 32.0 * 32.0
+
+
 func _process(delta: float) -> void:
+	_dim_far_lights(delta)
 	_tick_day_night(delta)
 	_grow_back(delta)
 	_autosave -= delta
@@ -389,6 +446,22 @@ func _spawn_landmarks() -> void:
 			Vector3(STATION.x, terrain.height_at(STATION.x, STATION.y), STATION.y), 1.19, "PetrolStation")
 
 
+func _spawn_places() -> void:
+	for id in ["station"] + PLACES.keys():
+		var place := Place.new()
+		place.kind = id
+		place.name = id.capitalize()
+		var at: Vector2 = STATION if id == "station" else PLACES[id][0]
+		place.position = Vector3(at.x, terrain.height_at(at.x, at.y), at.y)
+		place.rotation.y = 1.19 if id == "station" else PLACES[id][1]
+		add_child(place)
+		places[id] = place
+
+
+func is_radioactive(at: Vector3) -> bool:
+	return places.has("lab") and places["lab"].is_radioactive(at)
+
+
 func _add_resource(kind: int, pos: Vector3, size: float) -> void:
 	_node_spots.append({
 		"kind": kind, "variant": _rng.randi_range(0, 11), "pos": pos - Vector3(0, 0.05, 0),
@@ -450,6 +523,7 @@ func _spawn_crystals() -> void:
 		light.light_color = Color(0.70, 0.35, 1.0)
 		light.light_energy = 1.0
 		light.omni_range = 7.0
+		light.add_to_group("far_light")
 		holder.add_child(light)
 		add_child(holder)
 
@@ -474,6 +548,9 @@ func _place_loot(id: int) -> void:
 func _near_cabin(pos: Vector3) -> bool:
 	for entry in CABINS:
 		if Vector2(pos.x, pos.z).distance_to(entry[0]) < 4.6:
+			return true
+	for id in PLACES:
+		if Vector2(pos.x, pos.z).distance_to(PLACES[id][0]) < 9.0:
 			return true
 	return false
 
@@ -541,10 +618,13 @@ func _tick_day_night(delta: float) -> void:
 	sun.light_color = Color(0.62, 0.74, 1.0) if elevation < 0.0 else Color(1.0, 0.96, 0.86).lerp(Color(1.0, 0.62, 0.36), dusk)
 
 	var env := world_env.environment
-	env.ambient_light_energy = lerpf(0.34, 0.52, day)
+	var gloom := weather.light if weather else 1.0
+	sun.light_energy *= gloom
+	env.fog_density = 0.0022 * (weather.fog if weather else 1.0)
+	env.ambient_light_energy = lerpf(0.34, 0.52, day) * lerpf(1.0, gloom, 0.5) + (weather.flash() * 0.9 if weather else 0.0)
 	env.ambient_light_color = Color(0.36, 0.46, 0.76).lerp(Color(0.74, 0.80, 0.92), day)
-	env.fog_light_color = Color(0.09, 0.14, 0.24).lerp(Color(0.66, 0.83, 0.88), day).lerp(Color(0.92, 0.62, 0.45), dusk * 0.5)
-	_sky.set_shader_parameter("daylight", day)
+	env.fog_light_color = Color(0.09, 0.14, 0.24).lerp(Color(0.66, 0.83, 0.88), day).lerp(Color(0.92, 0.62, 0.45), dusk * 0.5).lerp(Color(0.40, 0.45, 0.50), (1.0 - gloom) * 0.8 * day)
+	_sky.set_shader_parameter("daylight", day * lerpf(1.0, gloom, 0.7))
 	_sky.set_shader_parameter("dusk", dusk)
 	_sky.set_shader_parameter("cloud_shift", _time_of_day * 9.0)
 	if terrain.water_material:

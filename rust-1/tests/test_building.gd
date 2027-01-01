@@ -42,6 +42,30 @@ static func run_all() -> void:
 	T.ok(is_equal_approx(r.neighbour_base(Vector2i(1, 0)), 1.0), "the next foundation gets the same height")
 	T.ok(is_nan(r.neighbour_base(Vector2i(5, 5))), "far away the height is free")
 
+	# Corners: half a cell, two edges, and the wall across.
+	var c := Rules.new()
+	T.ok(_put(c, "corner", o, 0, 0), "a corner stands on the ground")
+	T.ok(not _put(c, "foundation", o), "and fills its cell")
+	T.ok(_put(c, "wall", o, 0, 0) and _put(c, "wall", o, 0, 1), "walls fit on its two edges")
+	T.ok(not _put(c, "wall", o, 0, 2), "but not where there is no ground")
+	T.ok(not _put(c, "cupboard", o), "half a cell is too small for the cupboard")
+	T.ok(not _put(c, "slant", o, 0, 1), "the slant has to lie like the corner")
+	T.ok(_put(c, "slant", o, 0, 0), "then it closes the long side")
+	T.ok(_put(c, "corner_floor", o, 1, 0), "a corner floor on top")
+	T.ok(_put(c, "slant", o, 1, 0), "and the next slant")
+	c.remove(Rules.key_of("corner", o, 0, 0))
+	T.eq(c.collapse().size(), 5, "without the corner everything falls")
+
+	var h := Rules.new()
+	_put(h, "foundation", o)
+	T.ok(_put(h, "half", o, 0, 0), "half a wall is a wall")
+	T.ok(not _put(h, "floor", o, 1), "but carries nothing")
+	_put(h, "wall", o, 0, 1)
+	_put(h, "floor", o, 1)
+	_put(h, "floor", Vector2i(-1, 0), 1)
+	T.ok(h.stability("f/0/0") == 1.0 and h.stability("w/0/0/0/1") > 0.9, "low pieces stand firm")
+	T.ok(h.stability("c/1/-1/0") < h.stability("c/1/0/0") * 0.6, "a floor that sticks out does not")
+
 	# The builder only asks about the cells the player looks at.
 	var town := Rules.new()
 	for x in 6:

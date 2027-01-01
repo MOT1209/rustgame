@@ -10,7 +10,7 @@ const Config := preload("res://scripts/core/config.gd")
 
 ## Raise this when world.gd places things differently: the saved node numbers
 ## would then mean other nodes. Everything else in the save stays valid.
-const LAYOUT := 1
+const LAYOUT := 2
 
 const STATS := ["health", "hunger", "thirst", "stamina", "temperature", "radiation", "bleeding"]
 
@@ -29,6 +29,7 @@ static func capture(world: Node) -> Dictionary:
 	data["inventory"] = Inventory.list_items()
 	data["time"] = world._time_of_day * Config.DAY_LENGTH
 	data["world"]["day"] = world.day
+	data["world"]["weather"] = {"id": world.weather.state.id, "left": world.weather.state.left}
 	data["world"]["respawns"] = _pairs(world.regrowing)
 	for node: Node3D in world.structures():
 		var item := {
@@ -46,6 +47,13 @@ static func capture(world: Node) -> Dictionary:
 		"layout": LAYOUT,
 		"backpack": Inventory.capacity > Inventory.BASE_CAPACITY,
 		"belt": player.belt_slot,
+		"bed": player.has_bed,
+		"quests": world.quests.save_data(),
+		"places": _places(world),
+		"wear": Inventory.wear.to_array(),
+		"look": player.look,
+		"learned": Inventory.learned.keys(),
+		"home": _to_dict(player._spawn_pos),
 		"loot": _pairs(world.loot_waiting),
 	}
 	return data
@@ -66,7 +74,20 @@ static func prepare(world: Node, data: Dictionary) -> void:
 static func restore(world: Node, data: Dictionary) -> void:
 	var extra: Dictionary = data["godot"]
 	# Before the belt, a save held the number of slots: 30 was the backpack.
-	Inventory.restore(data["inventory"], extra.get("backpack", int(extra.get("capacity", 0)) >= 30) == true)
+	Inventory.restore(data["inventory"], extra.get("backpack", int(extra.get("capacity", 0)) >= 30) == true, extra.get("wear", []))
+	world.player.set_look(extra.get("look", {}))
+	for id in extra.get("learned", []):
+		Inventory.learned[str(id)] = true
+	if extra.has("home"):
+		world.player._spawn_pos = _to_vector(extra["home"])
+	world.player.has_bed = extra.get("bed", false) == true
+	world.weather.state.load_data(data["world"].get("weather"))
+	world.quests.load_data(extra.get("quests"))
+	var places = extra.get("places", {})
+	if places is Dictionary:
+		for id in places:
+			if world.places.has(id):
+				world.places[id].load_data(places[id])
 	for entry in data["buildings"]["structures"]:
 		if entry is Dictionary:
 			_restore_structure(world, entry)
@@ -93,7 +114,18 @@ static func _restore_structure(world: Node, entry: Dictionary) -> void:
 			# The old 3 m cubes are gone; their wood comes back.
 			Inventory.add("wood", 10)
 		var kind:
-			world.add_structure(kind, _to_vector(entry.get("position")), float(entry.get("rotation", 0.0)), entry.get("items", []))
+			var node: Node3D = world.add_structure(kind, _to_vector(entry.get("position")), float(entry.get("rotation", 0.0)), entry.get("items", []))
+			if node != null and node.has_method("load_data"):
+				node.load_data(entry)
+			if kind == "sack":
+				world.sack = node
+
+
+static func _places(world: Node) -> Dictionary:
+	var out := {}
+	for id in world.places:
+		out[id] = world.places[id].save_data()
+	return out
 
 
 static func _to_dict(v: Vector3) -> Dictionary:

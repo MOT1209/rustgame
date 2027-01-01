@@ -7,7 +7,7 @@ extends RefCounted
 ##
 ## Pure: no Node, no scene.
 
-enum Type { WOLF, BEAR, SCIENTIST }
+enum Type { WOLF, BEAR, SCIENTIST, DEER, BOAR }
 
 const FIST_DAMAGE := 5.0
 const STONE_TOOL_DAMAGE := 20.0
@@ -18,20 +18,33 @@ const TYPES := {
 	Type.WOLF: {
 		"id": "wolf", "name": "Wolf",
 		"health": 50.0, "damage": 12.0, "attack_cooldown": 1.2,
-		"agro_range": 18.0, "attack_range": 2.5,
-		"loot": {"raw_meat": 2, "cloth": 3, "bandage": 1},
+		"agro_range": 18.0, "attack_range": 2.5, "walk": 1.6, "speed": 6.4, "bleed": 0.25,
+		"loot": {"raw_meat": 2, "cloth": 3, "leather": 5, "bandage": 1},
 	},
 	Type.BEAR: {
 		"id": "bear", "name": "Bear",
 		"health": 120.0, "damage": 20.0, "attack_cooldown": 1.5,
-		"agro_range": 16.0, "attack_range": 2.8,
-		"loot": {"raw_meat": 4, "cloth": 5, "leather": 3, "bandage": 1},
+		"agro_range": 16.0, "attack_range": 2.8, "walk": 1.3, "speed": 5.6, "bleed": 0.25,
+		"loot": {"raw_meat": 6, "cloth": 5, "leather": 15, "bandage": 1},
 	},
 	Type.SCIENTIST: {
 		"id": "scientist", "name": "Scientist",
 		"health": 80.0, "damage": 8.0, "attack_cooldown": 0.8,
-		"agro_range": 30.0, "attack_range": 12.0,
-		"loot": {"scrap": 15, "frag": 10},
+		"agro_range": 30.0, "attack_range": 12.0, "walk": 2.2, "speed": 3.0,
+		"loot": {"scrap": 15, "frag": 10, "ammo": 8},
+	},
+	# Deer and boar are only in this port.
+	Type.DEER: {
+		"id": "deer", "name": "Deer",
+		"health": 60.0, "damage": 0.0, "attack_cooldown": 9.0,
+		"agro_range": 15.0, "attack_range": 0.0, "walk": 1.5, "speed": 8.4,
+		"loot": {"raw_meat": 4, "leather": 8, "cloth": 2},
+	},
+	Type.BOAR: {
+		"id": "boar", "name": "Boar",
+		"health": 70.0, "damage": 10.0, "attack_cooldown": 1.6,
+		"agro_range": 6.5, "attack_range": 2.2, "walk": 1.4, "speed": 6.0, "bleed": 0.1,
+		"loot": {"raw_meat": 3, "leather": 6, "lgf": 3},
 	},
 }
 

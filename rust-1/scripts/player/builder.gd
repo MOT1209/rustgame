@@ -11,11 +11,22 @@ const DEMOLISH_WINDOW := 2.5
 ## Things from the bag (or paid with wood) that stand anywhere on the ground.
 const FREE := {
 	"tent": {"kind": "Tent", "cost": {"wood": 50}, "size": Vector3(3.2, 2.4, 3.6)},
-	"campfire": {"kind": "Bonfire", "cost": {"campfire": 1}, "size": Vector3(1.6, 0.7, 1.6)},
+	"campfire": {"kind": "Bonfire", "cost": {"campfire": 1}, "back": {"wood": 50}, "size": Vector3(1.6, 0.7, 1.6)},
 	"wooden_box": {"kind": "Box", "cost": {"wooden_box": 1}, "size": Vector3(1.28, 0.95, 0.88)},
+	"furnace": {"kind": "furnace", "cost": {"furnace": 1}, "size": Vector3(1.2, 1.4, 1.2)},
+	"workbench": {"kind": "workbench", "cost": {"workbench": 1}, "size": Vector3(1.9, 1.9, 0.9)},
+	"workbench2": {"kind": "workbench2", "cost": {"workbench2": 1}, "size": Vector3(1.9, 1.9, 0.9)},
+	"research_table": {"kind": "research_table", "cost": {"research_table": 1}, "size": Vector3(1.6, 1.4, 0.8)},
+	"bed": {"kind": "bed", "cost": {"bed": 1}, "size": Vector3(1.1, 0.8, 2.1)},
+	"shelf": {"kind": "shelf", "cost": {"shelf": 1}, "size": Vector3(1.6, 1.9, 0.45)},
+	"lantern": {"kind": "lantern", "cost": {"lantern": 1}, "size": Vector3(0.3, 0.5, 0.3)},
+	"rug": {"kind": "rug", "cost": {"rug": 1}, "size": Vector3(1.8, 0.08, 1.2)},
+	"high_fence": {"kind": "high_fence", "cost": {"high_fence": 1}, "size": Vector3(5.8, 4.4, 0.6)},
+	"fence_gate": {"kind": "fence_gate", "cost": {"fence_gate": 1}, "size": Vector3(4.0, 4.4, 0.6)},
 }
 ## The pieces on the wheel: the house, then the tent.
-const BAR := ["foundation", "wall", "window", "door", "floor", "stairs", "roof", "cupboard", "tent"]
+const BAR := ["foundation", "corner", "wall", "half", "window", "bars", "door", "garage", "floor", "corner_floor", "slant", "stairs", "roof",
+		"cupboard", "tent"]
 
 var active := false
 var selected := "wall"
@@ -125,7 +136,7 @@ func _update_plan() -> void:
 	var hit := _ray(RANGE)
 	if FREE.has(selected):
 		_plan_free(hit)
-	elif selected == "foundation":
+	elif selected in BuildRules.GROUND:
 		_plan_foundation(hit)
 	else:
 		_plan_piece()
@@ -172,7 +183,7 @@ func _plan_foundation(hit: Dictionary) -> void:
 	var base: float = world.rules.neighbour_base(cell)
 	if is_nan(base):
 		base = high + 0.18
-	var e := BuildRules.entry("foundation", cell, 0, 0, base)
+	var e := BuildRules.entry(selected, cell, 0, _side() if selected == "corner" else 0, base)
 	plan = {"entry": e, "at": BuildRules.transform_of(e)}
 	if not world.rules.is_allowed(e):
 		reason = "يوجد أساس هنا"
@@ -184,15 +195,18 @@ func _plan_foundation(hit: Dictionary) -> void:
 		reason = world.blocked_reason(cell)
 
 
+func _side() -> int:
+	return posmod(roundi(player.rotation.y / (PI * 0.5)) + _turn, 4)
+
+
 ## Of all free slots, the one closest to the line of sight.
 func _plan_piece() -> void:
 	var camera: Camera3D = player.camera
 	var from := camera.global_position
 	var forward := -camera.global_basis.z
-	var side := (roundi(player.rotation.y / (PI * 0.5)) + _turn) % 4
-	side = (side + 4) % 4
+	var side := _side()
 	var best := AIM
-	var lift := Vector3(0, 0.0 if selected == "floor" else 1.2, 0)
+	var lift := Vector3(0, 0.0 if selected in ["floor", "corner_floor"] else (0.6 if selected == "half" else 1.2), 0)
 	# A wall stands half a cell away from the middle of its cell.
 	var spare := BuildRules.CELL * 0.5
 	var near := func(cell: Vector2i, level: int, base: float) -> bool:
@@ -214,6 +228,7 @@ func _plan_piece() -> void:
 		reason = {
 			"floor": "الأرضية تحتاج جدارًا تحتها", "roof": "السقف يحتاج جدارًا تحته",
 			"stairs": "الدرج يحتاج أساسًا بلا أرضية فوقه", "cupboard": "الخزانة تحتاج أساسًا أو أرضية",
+			"corner_floor": "الأرضية المثلثة تحتاج جدارًا تحتها", "slant": "الجدار المائل يحتاج أساسًا مثلثًا",
 		}.get(selected, "الجدار يحتاج أساسًا أو أرضية")
 
 
@@ -232,6 +247,7 @@ func place() -> bool:
 		world.add_structure(FREE[what]["kind"], here["spot"], _angle())
 	else:
 		world.add_piece(here["entry"])
+	Sfx.play("place")
 	player.swing()
 	return true
 
@@ -244,7 +260,7 @@ static func owner_of(collider: Object) -> Node3D:
 		return null
 	if collider.has_meta("piece"):
 		return collider.get_meta("piece")
-	return collider if collider.has_meta("structure") or collider.has_method("piece_id") else null
+	return collider if collider.has_meta("structure") or collider.has_method("prompt") else null
 
 
 func target() -> Node3D:
@@ -284,13 +300,26 @@ func upgrade() -> bool:
 	return true
 
 
-## The first press asks, the second one does it. Half of the wood comes back.
+## Turns a roof, the stairs or the cupboard that stands already.
+func turn_target() -> bool:
+	var piece := target()
+	if piece == null or not piece.has_method("can_turn") or not piece.can_turn() or not player.take_in_hand("hammer"):
+		return false
+	piece.turn()
+	player.swing()
+	return true
+
+
+## The first press asks, the second one does it. Half of the wood comes back,
+## and all of it in the first ten minutes.
 func demolish() -> bool:
 	var node := target()
 	if node == null:
 		return false
 	if not player.take_in_hand("hammer"):
 		GameEvents.show_message("تحتاج مطرقة للهدم")
+		return false
+	if not node.has_meta("structure"):
 		return false
 	if node.get("storage") != null and not node.storage.items.is_empty():
 		GameEvents.show_message("أفرغه من الأغراض أولًا")
@@ -321,12 +350,14 @@ func _refund(node: Node3D) -> Dictionary:
 	if node.has_method("piece_id"):
 		var cost: Dictionary = BuildRules.PIECES[node.piece_id()]["cost"]
 		for item in cost:
-			back[item] = cost[item] / 2
+			back[item] = cost[item] if node.is_fresh() else cost[item] / 2
 		if node.has_door:
-			back["wooden_door"] = 1
+			back[node.door_item()] = 1
 		return back
 	for id in FREE:
-		if FREE[id]["kind"] == node.get_meta("structure"):
+		if FREE[id]["kind"] == node.get_meta("structure", ""):
+			if FREE[id].has("back"):
+				return FREE[id]["back"]
 			var cost: Dictionary = FREE[id]["cost"]
 			for item in cost:
 				back[item] = maxi(1, cost[item] / 2)

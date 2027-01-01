@@ -29,9 +29,18 @@ class ErrorCatcher extends Logger:
 		return out
 
 
-const KEY := "play_test"  # never the player's own save
+## The parts do not depend on each other: `-- house` runs only that one.
+const PARTS := {
+	"wild": ["stamina", "world_edge", "gather_by_hand", "belt", "drag", "work", "animals", "weapons", "sack", "clothes", "places", "weather", "goals", "enter_cabin",
+			"night", "pause", "regrow"],
+	"house": ["arabic_screen", "bag", "crafting", "bag_size", "food_and_water", "death", "house", "storage", "new_pieces", "nothing_lost",
+			"messages", "same_world", "save_and_continue", "menu"],
+	"phone": ["keys", "touch", "touch_building", "arrange"],
+}
 const SaveSystem := preload("res://scripts/core/save_system.gd")
 
+var _part := ""
+var KEY := "play_test"  # never the player's own save
 var _catcher := ErrorCatcher.new()
 var _failed := 0
 var _passed := 0
@@ -46,6 +55,9 @@ var _said: PackedStringArray = []
 
 func _initialize() -> void:
 	OS.add_logger(_catcher)
+	for arg in OS.get_cmdline_user_args():
+		_part = arg
+	KEY += _part
 	_run()
 
 
@@ -53,47 +65,23 @@ func _run() -> void:
 	await process_frame
 	_inv = root.get_node("Inventory")
 	_controls = root.get_node("Controls")
-	_controls.path = "user://play_test_controls.cfg"  # never the player's own keys
+	_controls.path = "user://%s_controls.cfg" % KEY  # never the player's own keys
 	_controls.reset_keys()
 	_controls.reset_touch()
 	BuildRules_ = load("res://scripts/core/build_rules.gd")
 	TranslationServer.set_locale("ar")  # most players have an Arabic phone
 	root.get_node("GameEvents").message_shown.connect(func(text: String) -> void: _said.append(text))
 	SaveSystem.erase(KEY)
-	_world = load("res://scenes/world/world.tscn").instantiate()
-	_world.save_key = KEY
-	root.add_child(_world)
-	await _frames(30)
-	_player = _world.get_node("Player")
-	_hud = _world.get_node("HUD")
+	await _open_world()
 	_no_errors("the world opens")
 
-	_test_arabic_screen()
-	await _test_bag()
-	await _test_crafting()
-	_test_bag_size()
-	_test_food_and_water()
-	await _test_death()
-	await _test_house()
-	await _test_storage()
-	await _test_nothing_lost()
-	await _test_messages()
-	await _test_stamina()
-	await _test_world_edge()
-	await _test_gather_by_hand()
-	await _test_belt()
-	await _test_drag()
-	await _test_enter_cabin()
-	await _test_same_world()
-	await _test_night()
-	await _test_pause()
-	await _test_regrow()
-	await _test_keys()
-	await _test_touch()
-	await _test_touch_building()
-	await _test_arrange()
-	await _test_save_and_continue()
-	await _test_menu()
+	for part in PARTS:
+		if _part.is_empty() or _part == part:
+			print("== ", part)
+			if not is_instance_valid(_world) or part != PARTS.keys()[0]:
+				await _open_world()
+			for test in PARTS[part]:
+				await call("_test_" + test)
 	DirAccess.remove_absolute(_controls.path)
 
 	print("")
@@ -102,6 +90,20 @@ func _run() -> void:
 
 
 # --- helpers ---
+
+func _open_world() -> void:
+	if is_instance_valid(_world):
+		_world.free()
+	_inv.reset()
+	_world = load("res://scenes/world/world.tscn").instantiate()
+	_world.save_key = KEY
+	root.add_child(_world)
+	_world.wildlife.enabled = false
+	_world.weather.frozen = true
+	await _frames(30)
+	_player = _world.get_node("Player")
+	_hud = _world.get_node("HUD")
+
 
 func _frames(n: int) -> void:
 	for i in n:
@@ -195,9 +197,20 @@ func _test_crafting() -> void:
 	menu.job["left"] = 0.01
 	await _frames(3)
 	_check(_inv.count("building_plan") == 2 and menu.job.is_empty(), "the second one too, then it stops")
-	menu.recipe = "spear"
+	menu.recipe = "metal_hatchet"
 	_inv.add("wood", 300)
-	_check(not menu.start_job(), "things without a use cannot be crafted yet")
+	_inv.add("frag", 300)
+	_check(not menu.start_job(), "metal tools need a workbench")
+	var bench: Node3D = _world.add_structure("workbench", _player.global_position + Vector3(2, 0, 0), 0.0)
+	_check(menu.start_job(), "beside it they do not")
+	menu._cancel_job()
+	menu.recipe = "metal_plate"
+	_inv.add("leather", 50)
+	_check("غير معروفة" in menu._lacks("metal_plate") and not _inv.learn("metal_plate"), "some recipes have to be learned")
+	_inv.add("scrap", 130)
+	_check(_inv.learn("metal_plate") and _inv.count("scrap") == 5, "that costs scrap")
+	_check("طاولة عمل 2" in menu._lacks("metal_plate"), "and the better bench")
+	bench.free()
 	_no_errors("crafting")
 
 
@@ -214,7 +227,9 @@ func _look_at(from: Vector3, at: Vector3) -> void:
 
 
 ## Holds the right mouse button, moves the mouse and lets go.
-func _wheel(by: Vector2) -> void:
+func _wheel(piece: String) -> void:
+	var bar: Array = _player.builder.BAR
+	var by := Vector2.from_angle(TAU * bar.find(piece) / bar.size() - PI * 0.5) * 110.0
 	var event := InputEventAction.new()
 	event.action = "interact"
 	event.pressed = true
@@ -243,12 +258,12 @@ func _test_house() -> void:
 	await _press("build_open")
 	_check(not b.active and _player.hand() == "", "Q again puts it away")
 	await _press("build_open")
-	await _wheel(Vector2(90, -90))
+	await _wheel("wall")
 	_check(b.selected == "wall", "the wheel selects the wall (%s)" % b.selected)
 	var ground: float = _world.terrain.height_at(0, 0)
 	await _look_at(Vector3(0, ground + 0.1, 4.5), Vector3(0, ground, 0))
 	_check(not b.place(), "no wall without a foundation")
-	await _wheel(Vector2(0, -90))
+	await _wheel("foundation")
 	_check(b.place(), "a foundation (%s)" % b.reason)
 	_check(_inv.count("wood") == 990, "it costs 10 wood")
 	var base: float = _world.rules.slots["f/0/0"]["base"]
@@ -371,9 +386,51 @@ func _test_arabic_screen() -> void:
 	_world.menu.open("craft")
 	var outside := 0
 	for node: Control in _world.menu._root.find_children("*", "Button", true, false):
-		outside += int(not screen.encloses(node.get_global_rect()))
+		var r := node.get_global_rect()
+		outside += int(r.position.x < 0.0 or r.end.x > screen.end.x)  # downwards the list scrolls
 	_check(outside == 0, "the crafting buttons are on the screen in Arabic (%d outside)" % outside)
 	_world.menu.close()
+
+
+func _test_new_pieces() -> void:
+	var at := Vector2i(-3, -3)
+	var base: float = _world.terrain.height_at(-9, -9) + 1.5
+	var made := []
+	for p in [["foundation", at, 0, 0], ["garage", at, 0, 2], ["half", at, 0, 1], ["bars", at, 0, 0], ["wall", at, 0, 3],
+			["corner", at + Vector2i(0, 1), 0, 2], ["slant", at + Vector2i(0, 1), 0, 2], ["corner_floor", at + Vector2i(0, 1), 1, 2], ["roof", at, 1, 0]]:
+		var e: Dictionary = BuildRules_.entry(p[0], p[1], p[2], p[3], base)
+		_check(_world.rules.is_allowed(e), "%s is allowed" % p[0])
+		made.append(_world.add_piece(e))
+	await _frames(3)
+	var garage: Node = made[1]
+	garage.interact()
+	_check(not garage.has_door, "a garage needs its door")
+	_inv.reset()
+	_inv.add("garage_door")
+	garage.interact()
+	_check(garage.has_door and not garage.is_open, "the door hangs")
+	garage.interact()
+	await _frames(60)
+	_check(garage.is_open and garage._hinge.position.y > 2.0, "and rolls up")
+	# The hammer: turning the roof, and taking back a fresh mistake.
+	_inv.add("hammer")
+	_player.builder._target = made[8]
+	_check(_player.builder.turn_target() and made[8].entry["side"] == 1, "the hammer turns a roof")
+	for fresh in [true, false]:
+		var piece: Node = made[3] if fresh else made[6]
+		if not fresh:
+			piece.age = 9999.0
+		_inv.reset()
+		_inv.add("hammer")
+		_player.builder._target = piece
+		_player.builder._demolish_wait = 1.0
+		_player.builder.demolish()
+		_check(_inv.count("wood") == (15 if fresh else 7), "%s wood comes back (%d)" % ["all" if fresh else "half of the", _inv.count("wood")])
+	for piece in _world.pieces():
+		if piece.entry["cell"] in [at, at + Vector2i(0, 1)] and not piece.is_queued_for_deletion():
+			_world.remove_piece(piece)
+	await _frames(3)
+	_no_errors("the new pieces")
 
 
 func _test_nothing_lost() -> void:
@@ -384,7 +441,7 @@ func _test_nothing_lost() -> void:
 			tree = node
 			break
 	_inv.reset()
-	_inv.add("wood", 29995)
+	_inv.add("wood", 29970)
 	_player._gather_from(tree)
 	_check(_inv.count("wood") == 30000 and tree.hits_left == 4, "the stack is filled up (%d)" % _inv.count("wood"))
 	_player._gather_from(tree)
@@ -419,12 +476,12 @@ func _test_nothing_lost() -> void:
 	_inv.reset()
 	_inv.add("hammer")
 	for id in load("res://scripts/core/items.gd").registry():
-		if _inv.used_slots() < _inv.capacity and id != "campfire":
+		if _inv.used_slots() < _inv.capacity and id != "bed":
 			_inv.add(id)
-	var fire: Node3D = _world.add_structure("Bonfire", _player.global_position + Vector3(0, 0, -30), 0.0)
+	var fire: Node3D = _world.add_structure("bed", _player.global_position + Vector3(0, 0, -30), 0.0)
 	_player.builder._target = fire
 	_player.builder._demolish_wait = 1.0
-	_check(not _player.builder.demolish() and not fire.is_queued_for_deletion(), "a full bag keeps the campfire standing")
+	_check(not _player.builder.demolish() and not fire.is_queued_for_deletion(), "a full bag keeps the bed standing")
 	fire.free()
 	_inv.reset()
 	_no_errors("keeping every item")
@@ -564,13 +621,13 @@ func _test_belt() -> void:
 			tree = node
 			break
 	_player._gather_from(tree)
-	_check(_inv.count("wood") == 24, "the hatchet in the hand doubles the wood")
+	_check(_inv.count("wood") == 100, "the hatchet in the hand doubles the wood")
 	await _key(KEY_1)
 	_check(_player.hand() == "", "1 again puts it away")
 	_said.clear()
 	_player._told_about_tools = false
 	_player._gather_from(tree)
-	_check(_inv.count("wood") == 36 and "أمسك" in _said[-1], "in the bag it does not, and the game says so")
+	_check(_inv.count("wood") == 150 and "أمسك" in _said[-1], "in the bag it does not, and the game says so")
 	_player._hit_wait = 0.0
 	_player.hunger = 40.0
 	await _key(KEY_2)
@@ -599,6 +656,374 @@ func _test_belt() -> void:
 	for node in get_nodes_in_group("bonfire"):
 		node.free()
 	_no_errors("the belt")
+
+
+func _test_work() -> void:
+	# The mark on a tree: a hit on it counts twice, a tool wears out.
+	_inv.reset()
+	_inv.add("stone_hatchet")
+	_player.choose(0)
+	var tree: Node3D
+	for node in _world._live_nodes.values():
+		if node.kind == 0 and node.hits_left == 5:
+			tree = node
+			break
+	var at := tree.global_position + Vector3(0, 1.3, 0.4 * tree.scale.z)
+	_player._gather_from(tree, at)
+	_check(tree._mark != null and tree._mark.visible and tree.hits_left == 4, "the first hit leaves a mark")
+	_player._gather_from(tree, tree._mark.global_position)
+	_check(tree.hits_left == 2 and _inv.count("wood") == 300, "a hit on the mark counts twice (%d)" % _inv.count("wood"))
+	_check(_inv.bag().at(0)["wear"] == 2, "the hatchet wears out")
+	_inv.bag().at(0)["wear"] = 149
+	_player._gather_from(tree)
+	_check(not _inv.has("stone_hatchet"), "and breaks in the end")
+	_inv.add("stone_hatchet")
+	_inv.bag().at(_inv.bag().find("stone_hatchet"))["wear"] = 75
+	_inv.add("wood", 100)
+	_inv.add("stone", 100)
+	var wood: int = _inv.count("wood")
+	_check(_inv.repair(_inv.bag().find("stone_hatchet")) and _inv.count("wood") == wood - 30, "a repair costs a part of the recipe")
+
+	# The furnace works on its own.
+	var furnace: Node3D = _world.add_structure("furnace", _player.global_position + Vector3(2, 0, 2), 0.0)
+	_check(not furnace.toggle(), "a furnace without wood stays cold")
+	furnace.storage.add("wood", 20)
+	furnace.storage.add("iron", 12)
+	furnace.interact()
+	_check(_world.menu.mode == "storage", "the furnace opens like a box")
+	_world.menu._on_toggle()
+	furnace._process(10.0)
+	_check(furnace.storage.count("frag") == 12 and furnace.storage.count("iron") == 0, "iron becomes metal (%d)" % furnace.storage.count("frag"))
+	_check(furnace.storage.count("wood") < 20, "and that burns wood")
+	_world.menu.close()
+	var data: Dictionary = furnace.save_data()
+	_check(data["lit"] and data["items"].size() == 2, "a burning furnace is saved")
+	furnace.free()
+	var fire: Node3D = _world.add_structure("Bonfire", _player.global_position + Vector3(1.5, 0, 0), 0.0)
+	fire.storage.add("raw_meat", 2)
+	fire._process(17.0)
+	_check(fire.storage.count("cooked_meat") == 2, "the campfire cooks")
+	_check(_player._is_near_fire(), "it warms")
+	fire.load_data({"lit": false})
+	_check(not _player._is_near_fire(), "a cold one does not")
+	fire.free()
+	_no_errors("furnace, fire and tools")
+
+
+func _creature(type: int, away: float) -> Node:
+	var c: Node = _world.wildlife.spawn(type, _player.global_position + Vector3(0, 0.3, -away))
+	await _frames(2)
+	return c
+
+
+func _reset_player() -> void:
+	_player.global_position = _player._spawn_pos
+	_player.velocity = Vector3.ZERO
+	_player.rotation.y = 0.0
+	_player.camera_pivot.rotation.x = -0.15
+	_player.health = 100.0
+	_player.hunger = 90.0
+	_player.thirst = 90.0
+	_player.temperature = 100.0
+	_player.bleeding = 0.0
+	await _frames(5)
+
+
+func _test_animals() -> void:
+	var A: Script = load("res://scripts/core/animals.gd")
+	_inv.reset()
+	await _reset_player()
+	var deer: Node = await _creature(A.Type.DEER, 8.0)
+	await _frames(60)
+	_check(deer.mood == deer.Mood.FLEE and deer.global_position.distance_to(_player.global_position) > 10.0, "a deer runs away")
+	deer.free()
+
+	_said.clear()
+	var wolf: Node = await _creature(A.Type.WOLF, 9.0)
+	await _frames(20)
+	_check(wolf.mood == wolf.Mood.WARN and "يعوي" in " ".join(_said), "a wolf howls first")
+	await _frames(110)
+	_check(wolf.mood == wolf.Mood.CIRCLE and _player.health >= 99.0, "then it circles")
+	await _frames(420)
+	_check(_player.health < 95.0, "and then it bites (%.0f)" % _player.health)
+	_inv.add("torch")
+	_player.choose(0)
+	await _frames(20)
+	_check(wolf.mood == wolf.Mood.CIRCLE, "a torch keeps it away")
+	_player.choose(-1)
+	_player.health = 100.0
+	_player.bleeding = 0.0
+	wolf.life.health = 20.0
+	_check(wolf.hurt(20.0) and wolf.is_dead(), "it can be killed")
+	var got := 0
+	for i in 3:
+		_player._gather_from(wolf)
+	got = _inv.count("raw_meat")
+	_check(got == 2 and _inv.count("leather") == 5 and _inv.count("bandage") == 1, "its body gives meat and leather")
+	await _frames(3)
+	_check(not is_instance_valid(wolf), "and is gone afterwards")
+
+	# Behind a wall nobody is bitten, and the guard does not see through it.
+	await _reset_player()
+	var guard: Node = await _creature(A.Type.SCIENTIST, 12.0)
+	_check(guard._sees_player(), "a guard sees the player")
+	var fence: Node3D = _world.add_structure("high_fence", _player.global_position + Vector3(0, 0, -5), 0.0)
+	await _frames(3)
+	_check(not guard._sees_player(), "but not through a fence")
+	fence.free()
+	await _frames(300)
+	_check(_player.health < 100.0, "he shoots (%.0f)" % _player.health)
+	guard.free()
+	_world.wildlife.enabled = true
+	await _frames(40)
+	var alive := get_nodes_in_group("creature").size()
+	_check(alive > 10, "the island fills with animals (%d)" % alive)
+	var near := get_nodes_in_group("creature").filter(func(c: Node) -> bool: return c.global_position.distance_to(_player.global_position) < 35.0)
+	_check(near.is_empty(), "none of them beside the player")
+	_world.wildlife.enabled = false
+	_world.wildlife.clear()
+	await _frames(3)
+	_no_errors("the animals")
+
+
+func _test_weapons() -> void:
+	var A: Script = load("res://scripts/core/animals.gd")
+	_inv.reset()
+	await _reset_player()
+	_inv.add("spear")
+	_player.choose(0)
+	var boar: Node = await _creature(A.Type.BOAR, 3.2)
+	boar.set_physics_process(false)
+	_player._hit_wait = 0.0
+	_player._hit()
+	_check(boar.life.health == 40.0, "a spear stabs (%.0f)" % boar.life.health)
+	_player._hit_wait = 0.0
+	_player._throw_spear()
+	_check(not _inv.has("spear"), "a thrown spear leaves the hand")
+	await _frames(40)
+	_check(not is_instance_valid(boar) or boar.is_dead(), "and hits hard")
+	_player.global_position += Vector3(0, 0, -3.0)
+	await _frames(20)
+	_check(_inv.has("spear") and _inv.bag().at(_inv.bag().find("spear"))["wear"] == 4, "it can be picked up again")
+	if is_instance_valid(boar):
+		boar.free()
+
+	await _reset_player()
+	_inv.reset()
+	_inv.add("bow")
+	_inv.add("arrow", 3)
+	_player.choose(_inv.bag().find("bow"))
+	var deer: Node = await _creature(A.Type.DEER, 9.0)
+	deer.set_physics_process(false)
+	_player.camera_pivot.rotation.x = -0.08
+	_send_attack(true)
+	await _frames(60)
+	_check(_player._pull > 0.8, "holding the button draws the bow")
+	_send_attack(false)
+	await _frames(40)
+	_check(_inv.count("arrow") == 2 and deer.life.health < 30.0, "the arrow hits (%.0f)" % deer.life.health)
+	_inv.reset()
+	_inv.add("pistol")
+	_inv.add("ammo", 2)
+	_player.choose(0)
+	await _press("attack")
+	_check(deer.is_dead() and _inv.count("ammo") == 1, "the pistol too")
+	deer.free()
+	_no_errors("the weapons")
+
+
+func _send_attack(down: bool) -> void:
+	var event := InputEventAction.new()
+	event.action = "attack"
+	event.pressed = down
+	Input.parse_input_event(event)
+
+
+func _test_sack() -> void:
+	_inv.reset()
+	await _reset_player()
+	_inv.add("wood", 1200)
+	_inv.add("stone_hatchet")
+	_player.global_position = Vector3(9, _world.terrain.height_at(9, 9) + 0.1, 9)
+	await _frames(3)
+	_player.hurt(500.0)
+	_check(_inv.total_count() == 0 and is_instance_valid(_world.sack), "dying leaves everything in a sack")
+	_check(_player.global_position.distance_to(_player._spawn_pos) < 1.0 and _player.health == 100.0, "and the player starts again")
+	await _frames(3)
+	_check("حقيبتك" in _hud._sack_tag.text and _hud._sack_tag.visible, "the screen shows the way back")
+	_player.global_position = _world.sack.global_position + Vector3(1, 0.2, 0)
+	_world.sack.interact()
+	for slot in [0, 1, 2]:
+		for item in _world.sack.storage.to_array():
+			_world.menu.slot_quick(_world.sack.storage, item["slot"])
+	_check(_inv.count("wood") == 1200 and _inv.has("stone_hatchet"), "everything can be taken back")
+	await _frames(5)
+	_check(not is_instance_valid(_world.sack) and _world.menu.mode == "", "the empty sack is gone")
+	var bed: Node3D = _world.add_structure("bed", Vector3(-9, _world.terrain.height_at(-9, 4), 4), 0.0)
+	var old: Vector3 = _player._spawn_pos
+	bed.interact()
+	_player.hurt(500.0)
+	_check(_player.global_position.distance_to(bed.global_position) < 1.5, "a bed is the new start")
+	_player._spawn_pos = old
+	_world.sack.free()
+	bed.free()
+	await _reset_player()
+	_no_errors("dying and beds")
+
+
+func _test_clothes() -> void:
+	_inv.reset()
+	await _reset_player()
+	for id in ["hide_vest", "hide_pants", "wolf_hood", "cloth_shirt"]:
+		_inv.add(id)
+	_world.menu.open("bag")
+	await _frames(2)
+	_world.menu.slot_clicked(_inv.bag(), _inv.bag().find("cloth_shirt"))
+	_world.menu.use_picked()
+	_check("cloth_shirt" in _inv.wear.ids() and "cloth_shirt" in _player.visual.worn, "a shirt is put on and seen")
+	await _frames(2)
+	await _drag(_view(_inv.bag(), _inv.bag().find("hide_vest")), _view(_inv.wear, 2))
+	_check("hide_vest" in _inv.wear.ids() and _inv.has("cloth_shirt"), "a vest is dragged over it, the shirt comes back")
+	await _drag(_view(_inv.bag(), _inv.bag().find("hide_pants")), _view(_inv.wear, 0))
+	_check(not "hide_pants" in _inv.wear.ids(), "trousers do not go on the head")
+	_world.menu.slot_quick(_inv.bag(), _inv.bag().find("hide_pants"))
+	_world.menu.slot_quick(_inv.bag(), _inv.bag().find("wolf_hood"))
+	_check(_inv.wear.ids().size() == 3, "a quick move dresses too")
+	_world.menu.close()
+	var safe: Dictionary = _inv.protection()
+	_player.hurt(50.0)
+	_check(absf(_player.health - (100.0 - 50.0 * (1.0 - safe["hit"]))) < 1.0, "the clothes take a part of the hit (%.0f)" % _player.health)
+	_player._is_night = true
+	_player.temperature = 80.0
+	_player._tick_survival(10.0)
+	_check(_player.temperature > 73.0, "and keep the cold out (%.1f)" % _player.temperature)
+	_player.set_look({"woman": true, "skin": 3, "hair": 1})
+	_check(_player.visual.look["skin"] == 3 and _player.visual.look["woman"], "the look can be chosen")
+	_player.hurt(900.0)
+	_check(_inv.wear.ids().is_empty() and _world.sack.storage.count("hide_vest") == 1, "clothes lie in the sack as well")
+	_world.sack.free()
+	await _reset_player()
+	await _press("crouch")
+	await _frames(40)
+	_check(_player.crouching and _player.camera_pivot.position.y < 1.1, "crouching lowers the eyes")
+	await _press("crouch")
+	_no_errors("clothes and look")
+
+
+func _test_places() -> void:
+	_inv.reset()
+	await _reset_player()
+	for id in ["relay", "lab"]:
+		var place: Node3D = _world.places[id]
+		# The player walks in through the entrance, up to the card door.
+		_player.global_position = place.to_global(Vector3(-1.7, 0.6, -9.5 if id == "lab" else -7.5))
+		_player.rotation.y = place.rotation.y + PI
+		_player.camera_pivot.rotation.x = 0.0
+		await _frames(20)
+		Input.action_press("move_forward")
+		await _frames(150 if id == "lab" else 105)
+		Input.action_release("move_forward")
+		var inside: Vector3 = place.to_local(_player.global_position)
+		_check(inside.z > -3.5 and inside.z < 1.0 and absf(inside.y) < 1.0, "the %s can be entered %s" % [id, inside])
+		var door: Node3D = place.door
+		door.interact()
+		_check(not door.powered, "no fuse, no light")
+		_inv.add("fuse")
+		_inv.add(door.card)
+		door.interact()
+		_check(door.powered and not door.is_open() and not _inv.has("fuse"), "the fuse brings the light back")
+		door.interact()
+		_check(door.is_open() and not _inv.has(door.card), "the card opens the door")
+		await _frames(60)
+		_player.global_position = place.to_global(Vector3(1.3, 0.3, 0.0))
+		await _frames(5)
+		Input.action_press("move_forward")
+		await _frames(50)
+		Input.action_release("move_forward")
+		inside = place.to_local(_player.global_position)
+		_check(inside.z > 1.6, "and the way is free (%.1f)" % inside.z)
+		if id == "lab":
+			_player.radiation = 0.0
+			await _frames(120)
+			_check(_player.radiation > 2.0, "the laboratory is poisoned (%.1f)" % _player.radiation)
+			var bare: float = _player.radiation
+			_inv.add("hazmat")
+			_inv.put_on(_inv.bag().find("hazmat"))
+			_player.radiation = 0.0
+			await _frames(120)
+			_check(_player.radiation < bare * 0.3, "the suit helps (%.1f)" % _player.radiation)
+	var crate: Node = _world.places["relay"].boxes[0]
+	_check(crate.storage.count("blue_card") == 1, "the relay holds the blue card")
+	crate.storage.items.clear()
+	await _frames(3)
+	_check(not crate.visible and crate.left > 800.0, "an empty crate goes away")
+	crate.left = 0.01
+	await _frames(3)
+	_check(crate.visible and crate.storage.count("blue_card") == 1, "and comes back full")
+	_check(not _player.builder.demolish(), "nobody takes the places down")
+	var far := Vector2i(6, 32)
+	_check(not _world.blocked_reason(far).is_empty(), "nobody builds there")
+	_world.wildlife.enabled = true
+	await _reset_player()
+	await _frames(40)
+	var guards := get_nodes_in_group("creature").filter(func(c: Node) -> bool: return c.is_guard())
+	_check(guards.size() == 4, "four guards watch the places (%d)" % guards.size())
+	_world.wildlife.enabled = false
+	_world.wildlife.clear()
+	for guard in guards:
+		guard.free()
+	await _frames(3)
+	_no_errors("the places")
+
+
+func _test_weather() -> void:
+	await _reset_player()
+	var sky: Node = _world.weather
+	_world._time_of_day = 0.2
+	await _frames(3)
+	var bright: float = _world.sun.light_energy
+	sky.state.load_data({"id": "storm", "left": 300})
+	sky.wet = 1.0
+	sky.light = 0.45
+	_player.temperature = 90.0
+	await _frames(120)
+	_check(_player.temperature < 88.0, "rain is cold (%.1f)" % _player.temperature)
+	_check(_world.sun.light_energy < bright * 0.7, "and dark")
+	var roof: Array = []
+	for e in [BuildRules_.entry("foundation", Vector2i(0, 0), 0, 0, 2.9), BuildRules_.entry("wall", Vector2i(0, 0), 0, 0, 2.9), BuildRules_.entry("floor", Vector2i(0, 0), 1, 0, 2.9)]:
+		roof.append(_world.add_piece(e))
+	_player.global_position = Vector3(0, 3.1, 0)
+	await _frames(40)
+	_check(sky.is_sheltered(), "a roof keeps it off")
+	_player.temperature = 80.0
+	await _frames(60)
+	_check(_player.temperature > 80.5, "under it the player warms up")
+	for piece in roof:
+		if is_instance_valid(piece) and not piece.is_queued_for_deletion():
+			_world.remove_piece(piece)
+	sky.state.load_data({"id": "clear", "left": 300})
+	sky.wet = 0.0
+	sky.light = 1.0
+	await _reset_player()
+	_no_errors("the weather")
+
+
+func _test_goals() -> void:
+	_inv.reset()
+	var q: Node = _world.quests
+	q.step = 0
+	await _frames(40)
+	_check(q.step == 0 and "خشب" in _hud._goal_text.text, "the first goal is on the screen")
+	_inv.add("wood", 120)
+	_inv.add("stone", 120)
+	_inv.add("stone_hatchet")
+	_player.choose(0)
+	await _frames(130)
+	_check(q.step == 3, "reached goals move on (%d)" % q.step)
+	q.step = 12
+	await _frames(40)
+	_check(_hud._goal_tag.visible and "م" in _hud._goal_tag.text, "the petrol station is shown on the screen")
+	_no_errors("the goals")
 
 
 ## Real mouse events: take a stack, move it, let go over another slot.
@@ -743,12 +1168,18 @@ func _test_regrow() -> void:
 
 ## The whole point: close the game, open it again, everything is there.
 func _test_save_and_continue() -> void:
+	for node in _world.structures():
+		if node.get_meta("structure") == "sack":
+			node.free()
 	_inv.reset()
 	_inv.grant_backpack()
 	_inv.add("wood", 123)
 	_inv.add("stone_hatchet", 1)
 	_inv.move_slot(_inv.bag(), _inv.bag().find("stone_hatchet"), _inv.bag(), 4)
 	_player.choose(4)
+	_inv.add("hide_vest")
+	_inv.put_on(_inv.bag().find("hide_vest"))
+	_player.set_look({"woman": true, "skin": 2, "hair": 1, "beard": false})
 	var house: int = _world.pieces().size()
 	_world.pieces()[0].set_tier("Stone", 321.0)
 	_world.add_structure("Tent", Vector3(-8, 4, 8), 0.0)
@@ -762,6 +1193,10 @@ func _test_save_and_continue() -> void:
 	_player.rotation.y = 1.2
 	_player.hunger = 44.0
 	_player.thirst = 55.0
+	_world.quests.step = 9
+	_world.weather.state.load_data({"id": "fog", "left": 77})
+	_world.places["lab"].boxes[0].storage.items.clear()
+	_world.places["lab"].boxes[0].left = 500.0
 	_check(_world.save_game(), "the game can be saved")
 	_world.free()
 	_inv.reset()
@@ -771,11 +1206,16 @@ func _test_save_and_continue() -> void:
 	_world = load("res://scenes/world/world.tscn").instantiate()
 	_world.save_key = KEY
 	root.add_child(_world)
+	_world.wildlife.enabled = false
+	_world.weather.frozen = true
 	_player = _world.get_node("Player")
 	_hud = _world.get_node("HUD")
 	await _frames(3)
 	_check(_inv.count("wood") == 123 and _inv.count("stone_hatchet") == 1 and _inv.capacity == 36, "the bag is back")
 	_check(_player.belt_slot == 4 and _player.hand() == "stone_hatchet", "with the same tool in the hand")
+	_check(_inv.wear.ids() == ["hide_vest"] and _player.look["woman"] and _player.look["skin"] == 2, "the same look and clothes")
+	_check(_world.quests.step == 9 and _world.weather.state.id == "fog", "the goal and the weather too")
+	_check(not _world.places["lab"].boxes[0].visible and _world.places["lab"].boxes[1].visible, "an emptied crate stays empty")
 	_check(_world.day == 4 and absf(_world._time_of_day - 0.42) < 0.01, "the day and the time are back")
 	_check(Vector2(_player.global_position.x - 5, _player.global_position.z + 6).length() < 0.5
 			and absf(_player.rotation.y - 1.2) < 0.01, "the player stands where he was")
@@ -1047,7 +1487,7 @@ func _test_touch_building() -> void:
 	_check(_player.builder.active and _touch_layer().buttons["build_exit"].visible, "the build button starts building")
 	await _tap("pieces")
 	_check(_player.builder.wheel.visible, "the pieces button opens the wheel")
-	var top: Vector2 = root.get_visible_rect().get_center() + Vector2(0, -180)
+	var top: Vector2 = root.get_visible_rect().get_center() + Vector2(0, -200)
 	await _finger(3, top, true)
 	await _finger(3, top, false)
 	_check(_player.builder.selected == "foundation", "a finger chooses the piece")

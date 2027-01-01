@@ -3,7 +3,7 @@ extends StorageInventory
 ## An inventory whose stacks keep their place: the bag with its belt, the box
 ## and the cupboard. The same item may fill several slots.
 ##
-## items: Array of { id, count, slot }. Slots 0 .. belt - 1 are the belt.
+## items: Array of { id, count, slot }, tools also { wear }. Slots 0 .. belt - 1 are the belt.
 ## Pure: no Node, no scene.
 
 ## What a player wants at hand goes to the belt first.
@@ -34,10 +34,20 @@ func find(id: String) -> int:
 	return best
 
 
-## The first empty slot in [low, high), or -1.
-func free_slot(low: int, high: int) -> int:
+## Tools do not stack: each one wears out by itself.
+static func stack_limit(id: String) -> int:
+	return 1 if ToolRules.HITS.has(id) else Items.get_stack_limit(id)
+
+
+## May this item lie in this slot? (The clothes only allow their own place.)
+func accepts(_id: String, _slot: int) -> bool:
+	return true
+
+
+## The first empty slot in [low, high) that takes the item, or -1.
+func free_slot(low: int, high: int, id := "") -> int:
 	for slot in range(low, mini(high, max_slots)):
-		if at(slot).is_empty():
+		if at(slot).is_empty() and accepts(id, slot):
 			return slot
 	return -1
 
@@ -57,7 +67,7 @@ func count(id: String) -> int:
 func room_for(id: String) -> int:
 	if not _known(id):
 		return 0
-	var limit := Items.get_stack_limit(id)
+	var limit := stack_limit(id)
 	var room := (max_slots - items.size()) * limit
 	for item in items:
 		if item["id"] == id:
@@ -84,7 +94,7 @@ func _fill(id: String, amount: int, low: int, high: int) -> int:
 	var left := amount
 	for item in _stacks(id):
 		if item["slot"] >= low and item["slot"] < high:
-			var more := mini(left, Items.get_stack_limit(id) - int(item["count"]))
+			var more := mini(left, stack_limit(id) - int(item["count"]))
 			item["count"] += more
 			left -= more
 	return amount - left
@@ -94,10 +104,10 @@ func _fill(id: String, amount: int, low: int, high: int) -> int:
 func _place(id: String, amount: int, low: int, high: int) -> int:
 	var left := amount
 	while left > 0:
-		var slot := free_slot(low, high)
+		var slot := free_slot(low, high, id)
 		if slot < 0:
 			break
-		var some := mini(left, Items.get_stack_limit(id))
+		var some := mini(left, stack_limit(id))
 		items.append({"id": id, "count": some, "slot": slot})
 		left -= some
 	return amount - left
@@ -139,23 +149,32 @@ func move(from: int, other: SlotInventory, to: int, amount := 0) -> int:
 	if item.is_empty() or to < 0 or to >= other.max_slots or (other == self and from == to) or not other._known(item["id"]):
 		return 0
 	var id: String = item["id"]
+	if not other.accepts(id, to):
+		return 0
 	var all := int(item["count"])
 	amount = all if amount <= 0 else mini(amount, all)
 	var there := other.at(to)
 	if there.is_empty():
-		other.items.append({"id": id, "count": amount, "slot": to})
+		other.items.append(_copy(item, amount, to))
 		return take(from, amount)
 	if there["id"] == id:
-		amount = mini(amount, Items.get_stack_limit(id) - int(there["count"]))
+		amount = mini(amount, stack_limit(id) - int(there["count"]))
 		there["count"] += amount
 		return take(from, amount)
-	if amount < all or not _known(there["id"]):
+	if amount < all or not _known(there["id"]) or not accepts(there["id"], from):
 		return 0
 	items.erase(item)
 	other.items.erase(there)
-	items.append({"id": there["id"], "count": there["count"], "slot": from})
-	other.items.append({"id": id, "count": all, "slot": to})
+	items.append(_copy(there, there["count"], from))
+	other.items.append(_copy(item, all, to))
 	return all
+
+
+static func _copy(item: Dictionary, amount: int, slot: int) -> Dictionary:
+	var out := item.duplicate()
+	out["count"] = amount
+	out["slot"] = slot
+	return out
 
 
 ## Sends a stack to wherever it fits in [low, high) of another inventory.
@@ -164,6 +183,11 @@ func send(from: int, other: SlotInventory, low := 0, high := 9999) -> int:
 	if item.is_empty() or not other._known(item["id"]):
 		return 0
 	var id: String = item["id"]
+	if stack_limit(id) == 1:
+		var to := other.free_slot(low, high, id)
+		if high > other.belt and low == 0 and not is_handy(id):
+			to = other.free_slot(other.belt, high, id) if other.free_slot(other.belt, high, id) >= 0 else to
+		return move(from, other, to) if to >= 0 else 0
 	var amount := int(item["count"])
 	var moved := other._fill(id, amount, low, high)
 	moved += other._place(id, amount - moved, low, high)
@@ -182,18 +206,28 @@ func split(from: int) -> int:
 ## Joins and orders everything behind the belt.
 func sort() -> void:
 	var sums := {}
+	var single := []
 	for item in items.filter(func(i: Dictionary) -> bool: return i["slot"] >= belt):
+		if stack_limit(item["id"]) == 1:
+			single.append(item)
+			items.erase(item)
+			continue
 		sums[item["id"]] = sums.get(item["id"], 0) + int(item["count"])
 		items.erase(item)
 	for id in Items.registry():
 		if sums.has(id):
 			_place(id, sums[id], belt, max_slots)
+		for item in single.filter(func(i: Dictionary) -> bool: return i["id"] == id):
+			items.append(_copy(item, 1, free_slot(belt, max_slots)))
 
 
 func to_array() -> Array:
 	var out: Array = []
 	for item in items:
-		out.append({"id": item["id"], "count": int(item["count"]), "slot": int(item["slot"])})
+		var entry := {"id": item["id"], "count": int(item["count"]), "slot": int(item["slot"])}
+		if item.get("wear", 0) > 0:
+			entry["wear"] = int(item["wear"])
+		out.append(entry)
 	return out
 
 
@@ -206,10 +240,26 @@ func load_array(data: Array) -> void:
 			continue
 		var amount := int(entry.get("count", 0))
 		var slot := int(entry.get("slot", -1))
-		if slot >= 0 and slot < max_slots and at(slot).is_empty() and amount > 0:
-			var some := mini(amount, Items.get_stack_limit(entry["id"]))
-			items.append({"id": entry["id"], "count": some, "slot": slot})
-			amount -= some
-		loose.append([entry["id"], amount])
-	for entry in loose:
-		add(entry[0], entry[1])
+		var id: String = entry["id"]
+		if slot < 0 or slot >= max_slots or not at(slot).is_empty() or not accepts(id, slot):
+			loose.append([entry, amount])
+		elif amount > 0:
+			var some := mini(amount, stack_limit(id))
+			_put(entry, some, slot)
+			loose.append([entry, amount - some])
+	for pair in loose:
+		if stack_limit(pair[0]["id"]) == 1 and pair[1] == 1:
+			var slot := free_slot(belt, max_slots, pair[0]["id"])
+			if slot < 0 or (belt > 0 and is_handy(pair[0]["id"]) and free_slot(0, belt) >= 0):
+				slot = free_slot(0, belt, pair[0]["id"])
+			if slot >= 0:
+				_put(pair[0], 1, slot)
+		else:
+			add(pair[0]["id"], pair[1])
+
+
+func _put(entry: Dictionary, amount: int, slot: int) -> void:
+	var item := {"id": entry["id"], "count": amount, "slot": slot}
+	if int(entry.get("wear", 0)) > 0:
+		item["wear"] = int(entry["wear"])
+	items.append(item)

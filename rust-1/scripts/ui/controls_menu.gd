@@ -3,7 +3,7 @@ extends CanvasLayer
 ## screen where the phone buttons are moved. Opened from both menus.
 
 const SIZE := Vector2(1080, 640)
-const TABS := {"keys": "أزرار الكمبيوتر", "phone": "أزرار الهاتف"}
+const TABS := {"keys": "الكمبيوتر", "phone": "الهاتف", "sound": "الصوت"}
 
 var tab := "keys"
 ## The action that waits for its new key, or "".
@@ -73,11 +73,14 @@ func _draw() -> void:
 	var i := 0
 	for id in TABS:
 		var on: bool = id == tab
-		UiKit.button(_root, Rect2(500 - i * 220, 16, 210, 50), UiKit.style(Color(1, 1, 1, 0.14 if on else 0.04), 14,
+		UiKit.button(_root, Rect2(540 - i * 180, 16, 170, 50), UiKit.style(Color(1, 1, 1, 0.14 if on else 0.04), 14,
 				UiKit.ACCENT if on else Color.TRANSPARENT, 2), _on_tab.bind(id), TABS[id], 18, Color.WHITE if on else UiKit.SOFT)
 		i += 1
 	if tab == "keys":
 		_draw_keys()
+	elif tab == "sound":
+		_slider("الأصوات", 150, "sound", 0.0, 1.0)
+		_slider("الموسيقى", 230, "music", 0.0, 1.0)
 	else:
 		_draw_phone()
 
@@ -95,11 +98,11 @@ func _draw_keys() -> void:
 	for i in ids.size():
 		var id: String = ids[i]
 		var x := 548.0 if i < rows else 20.0
-		var y := 82.0 + (i % rows) * 49
-		UiKit.panel(_root, Rect2(x, y, 512, 44), UiKit.style(Color(1, 1, 1, 0.05), 10))
-		UiKit.label(_root, Controls.ACTIONS[id], Rect2(x + 236, y, 262, 44), 18, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
+		var y := 82.0 + (i % rows) * minf(49.0, 444.0 / rows)
+		UiKit.panel(_root, Rect2(x, y, 512, 41), UiKit.style(Color(1, 1, 1, 0.05), 10))
+		UiKit.label(_root, Controls.ACTIONS[id], Rect2(x + 236, y, 262, 41), 18, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
 		var on := id == waiting
-		UiKit.button(_root, Rect2(x + 6, y + 4, 224, 36), UiKit.style(UiKit.ACCENT if on else Color(1, 1, 1, 0.13), 9),
+		UiKit.button(_root, Rect2(x + 6, y + 3, 224, 35), UiKit.style(UiKit.ACCENT if on else Color(1, 1, 1, 0.13), 9),
 				_on_key_pressed.bind(id), "اضغط الزر الجديد" if on else Controls.key_name(id), 16, UiKit.INK if on else Color.WHITE)
 	_slider("سرعة الفأرة", 530, "mouse_speed", 0.3, 2.5)
 	UiKit.button(_root, Rect2(20, 584, 240, 44), UiKit.style(Color(1, 1, 1, 0.12), 12), _on_reset_keys, "الأزرار الأصلية", 17)

@@ -29,6 +29,8 @@ const CLEARINGS := {
 	Vector2(-30, 44): 9.0,
 	Vector2(38, -40): 9.0,
 	Vector2(-40, -26): 9.0,
+	Vector2(18, 96): 14.0,  # the relay
+	Vector2(-92, -40): 16.0,  # the laboratory
 }
 
 @export var seed_value := 1337

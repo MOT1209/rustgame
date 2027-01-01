@@ -5,15 +5,19 @@ const TouchControls := preload("res://scripts/ui/touch_controls.gd")
 const Crafting := preload("res://scripts/core/crafting.gd")
 const Items := preload("res://scripts/core/items.gd")
 
-const TABS := [["all", "الكل"], ["tools", "أدوات"], ["weapons", "أسلحة"], ["build", "بناء"], ["care", "طب ونجاة"]]
+const TABS := [["all", "الكل"], ["tools", "أدوات"], ["weapons", "أسلحة"], ["build", "بناء"], ["home", "بيت"], ["clothes", "ملابس"], ["care", "نجاة"]]
 ## recipe id -> tab, in the order they are shown.
 const RECIPES := {
 	"stone_axe": "tools", "stone_pickaxe": "tools", "hammer": "tools", "torch": "tools", "building_plan": "tools",
-	"campfire": "care", "wooden_door": "build", "wooden_box": "build", "bandage": "care", "syringe": "care",
-	"spear": "weapons", "bow": "weapons", "machete": "weapons", "furnace": "build", "lock": "build",
+	"campfire": "care", "bandage": "care", "bed": "home", "wooden_box": "home", "wooden_door": "build",
+	"furnace": "home", "workbench": "home", "metal_hatchet": "tools", "metal_pickaxe": "tools", "syringe": "care",
+	"spear": "weapons", "bow": "weapons", "arrow": "weapons", "machete": "weapons", "pistol": "weapons", "ammo": "weapons",
+	"cloth_cap": "clothes", "cloth_shirt": "clothes", "cloth_pants": "clothes", "bandana": "clothes",
+	"wolf_hood": "clothes", "hide_vest": "clothes", "hide_pants": "clothes", "leather_gloves": "clothes", "leather_boots": "clothes",
+	"metal_mask": "clothes", "metal_plate": "clothes", "hazmat": "clothes",
+	"shelf": "home", "lantern": "home", "rug": "home", "research_table": "home", "workbench2": "home",
+	"high_fence": "build", "fence_gate": "build", "garage_door": "build",
 }
-## These have no use in the game yet, so nobody should pay for them.
-const SOON := ["spear", "bow", "machete", "furnace", "lock"]
 const SIZE := Vector2(1100, 610)
 
 var mode := ""  # "", "bag", "craft" or "storage"
@@ -55,6 +59,8 @@ func _ready() -> void:
 	move_tag.call()
 	Inventory.changed.connect(func() -> void: _dirty = true)
 	GameEvents.storage_opened.connect(_on_storage_opened)
+	GameEvents.crafting_opened.connect(open.bind("craft"))
+	GameEvents.storage_changed.connect(func(node: Node3D) -> void: _dirty = _dirty or node == _box)
 
 
 func _process(delta: float) -> void:
@@ -105,6 +111,7 @@ func open(what: String) -> void:
 
 
 func close() -> void:
+	Sfx.play("click")
 	mode = ""
 	_box = null
 	_shade.visible = false
@@ -175,14 +182,14 @@ func _card(parent: Node, r: Rect2, on: bool, action: Callable) -> Button:
 	return card
 
 
-## The part right of the side panel. On a phone it scrolls with the finger.
+## The part right of the side panel. It scrolls when there is more.
 func _cards_area(frame: Control, page: String, tall: float) -> Control:
 	var from := _side_width + 32.0
 	var r := Rect2(from, 74, _size.x - from - 14.0, _size.y - 88.0)
 	var inside := Control.new()
 	inside.mouse_filter = Control.MOUSE_FILTER_PASS
 	inside.custom_minimum_size = Vector2(r.size.x, tall)
-	if not _big:
+	if not _big and tall <= r.size.y:
 		inside.position = r.position
 		inside.size = r.size
 		frame.add_child(inside)
@@ -205,7 +212,7 @@ static func _slot(i: int, columns: int, wide: float, card: Vector2, gap: float) 
 
 
 func _draw_crafting(frame: Control) -> void:
-	var tab := Vector2(108, 46) if _big else Vector2(90, 34)
+	var tab := Vector2(minf(108.0 if _big else 82.0, (_size.x - 434.0) / TABS.size() - 8.0), 46 if _big else 34)
 	for i in TABS.size():
 		var on: bool = TABS[i][0] == _tab
 		UiKit.button(frame, Rect2(Vector2(_size.x - 350 - tab.x - i * (tab.x + 8), 37 - tab.y * 0.5), tab),
@@ -218,16 +225,16 @@ func _draw_crafting(frame: Control) -> void:
 	var area := _cards_area(frame, "craft " + _tab, ceili(ids.size() / float(columns)) * (size.y + 10.0))
 	for i in ids.size():
 		var id: String = ids[i]
-		var ready := Crafting.can_craft(Crafting.get_recipe(id), Inventory)
-		var soon: bool = id in SOON
+		var lacks := _lacks(id)
+		var ready := lacks.is_empty() and Crafting.can_craft(Crafting.get_recipe(id), Inventory)
 		var item := _result_of(id)
 		var card := _card(area, _slot(i, columns, wide, size, 10.0), id == recipe, _on_recipe.bind(id))
 		var picture := size.y - (80.0 if _big else 66.0)
-		UiKit.icon(card, ItemIcons.item(item), Rect2((size.x - picture) * 0.5, 4, picture, picture), soon or not ready)
-		UiKit.label(card, Texts.item(item), Rect2(0, picture + 4, size.x, 28), _f(15), Color.WHITE if ready and not soon else UiKit.SOFT,
+		UiKit.icon(card, ItemIcons.item(item), Rect2((size.x - picture) * 0.5, 4, picture, picture), not ready)
+		UiKit.label(card, Texts.item(item), Rect2(0, picture + 4, size.x, 28), _f(15), Color.WHITE if ready else UiKit.SOFT,
 				HORIZONTAL_ALIGNMENT_CENTER, true)
-		UiKit.label(card, "قريبًا" if soon else ("جاهز للصنع" if ready else "مواد ناقصة"), Rect2(0, size.y - 36, size.x, 26), _f(13),
-				UiKit.SOFT if soon else (UiKit.GOOD if ready else UiKit.BAD))
+		UiKit.label(card, lacks if not lacks.is_empty() else ("جاهز للصنع" if ready else "مواد ناقصة"), Rect2(0, size.y - 36, size.x, 26), _f(13),
+				UiKit.SOFT if not lacks.is_empty() else (UiKit.GOOD if ready else UiKit.BAD))
 	_draw_recipe(frame)
 
 
@@ -268,8 +275,15 @@ func _draw_recipe(frame: Control) -> void:
 				UiKit.GOOD if Inventory.count(id) >= want else UiKit.BAD, HORIZONTAL_ALIGNMENT_LEFT, true
 				).text_direction = Control.TEXT_DIRECTION_LTR
 		y += line + 6.0
-	if recipe in SOON:
-		UiKit.label(side, "سيصبح مفيدًا في تحديث قادم", Rect2(16, end - 74, wide, 58), _f(16), UiKit.SOFT)
+	var lacks := _lacks(recipe)
+	if not lacks.is_empty() and job.is_empty():
+		var price := Crafting.learn_cost(recipe)
+		if not Inventory.knows(recipe) and world.player.is_near("research"):
+			var can: bool = Inventory.has("scrap", price)
+			UiKit.button(side, Rect2(16, end - 74, wide, 58), UiKit.style(UiKit.ACCENT if can else Color(1, 1, 1, 0.12), 14), _on_learn,
+					"تعلّم — %d خردة" % price, 21, UiKit.INK if can else UiKit.SOFT).disabled = not can
+		else:
+			UiKit.label(side, lacks if Inventory.knows(recipe) else "تعلّمها عند طاولة البحث (%d خردة)" % price, Rect2(16, end - 74, wide, 58), _f(16), UiKit.ACCENT)
 		return
 	if not job.is_empty():
 		var bar := UiKit.button(side, Rect2(16, end - 74, wide, 58), UiKit.style(Color(1, 1, 1, 0.10), 14), _cancel_job)
@@ -313,24 +327,54 @@ func _draw_item(frame: Control) -> void:
 	var wide := _side_width - 32.0
 	var item := Inventory.bag().at(_picked)
 	if item.is_empty():
-		var help := "المس غرضًا لتراه\nواسحبه لتنقله" if _big else "انقر على غرض لتراه\nواسحبه لتنقله\nShift مع السحب: النصف فقط\nالزر الأيمن: نقل سريع"
-		UiKit.label(side, help, Rect2(16, 130, wide, 200), _f(17), UiKit.SOFT)
+		_draw_wear(side)
 		return
 	var id: String = item["id"]
-	_draw_head(side, id, "العدد: %d" % item["count"])
+	var tool := ToolRules.HITS.has(id)
+	_draw_head(side, id, "المتانة: %d%%" % roundi(ToolRules.condition(item) * 100) if tool else "العدد: %d" % item["count"])
 	var end := side.size.y
 	var half := (wide - 10.0) * 0.5
 	var plain := UiKit.style(Color(1, 1, 1, 0.12), 12)
 	UiKit.button(side, Rect2(16, end - 138, half, 52), plain, slot_quick.bind(Inventory.bag(), _picked),
 			"إلى الحقيبة" if _picked < Inventory.BELT else "إلى الشريط", _f(17))
-	UiKit.button(side, Rect2(26 + half, end - 138, half, 52), plain, _on_split, "قسّم النصف", _f(17)).disabled = item["count"] < 2
+	if tool:
+		UiKit.button(side, Rect2(26 + half, end - 138, half, 52), plain, _on_repair, "أصلحه", _f(17)).disabled = ToolRules.condition(item) >= 1.0
+	else:
+		UiKit.button(side, Rect2(26 + half, end - 138, half, 52), plain, _on_split, "قسّم النصف", _f(17)).disabled = item["count"] < 2
 	var text := ""
 	if world.player.is_usable(id):
 		text = "استخدم"
+	elif ClothingRules.slot_of(id) >= 0:
+		text = "البسه"
 	elif world.player.Builder.FREE.has(id) or SlotInventory.is_handy(id):
 		text = "أمسكه بيدك"
 	if not text.is_empty():
 		UiKit.button(side, Rect2(16, end - 74, wide, 58), UiKit.style(UiKit.ACCENT, 14), use_picked, text, 23, UiKit.INK)
+
+
+## Nothing chosen: the survivor and what he wears.
+func _draw_wear(side: Control) -> void:
+	var wear := Inventory.wear
+	var wide := side.size.x
+	var box := 72.0 if _big else 62.0
+	var tall := side.size.y - 128.0
+	Portrait.make(side, Rect2(box + 14, 6, wide - box * 2.0 - 28, tall), world.player.look, wear.ids(), world.player.hand())
+	var names := ["الرأس", "الوجه", "الصدر", "الدرع", "الساق", "اليدان", "القدم"]
+	for i in 7:
+		var right := i < 4
+		var step := tall / 4.0
+		var at := Vector2(wide - box - 8 if right else 8.0, 8.0 + (i if right else i - 4) * step)
+		SlotView.make(side, Rect2(at, Vector2(box, minf(box, step - 26.0))), wear, i, false, self)
+		UiKit.label(side, names[i], Rect2(at.x - 8, at.y + minf(box, step - 26.0) - 1, box + 16, 24), _f(13), UiKit.SOFT)
+	var safe := Inventory.protection()
+	var lines := [["hit", "الضرب"], ["cold", "البرد"], ["rad", "الإشعاع"]]
+	for i in 3:
+		var w := (wide - 32.0) / 3.0
+		UiKit.panel(side, Rect2(10 + i * (w + 6), side.size.y - 116, w, 54), UiKit.style(Color(1, 1, 1, 0.06), 10))
+		UiKit.label(side, lines[i][1], Rect2(10 + i * (w + 6), side.size.y - 116, w, 26), _f(13), UiKit.SOFT)
+		UiKit.label(side, "%d%%" % roundi(safe[lines[i][0]] * 100), Rect2(10 + i * (w + 6), side.size.y - 92, w, 28), _f(17), UiKit.GOOD, HORIZONTAL_ALIGNMENT_CENTER, true)
+	var help := "المس غرضًا لتراه، واسحبه لتنقله" if _big else "انقر لترى الغرض، واسحبه لتنقله\nShift: النصف — الزر الأيمن: نقل سريع"
+	UiKit.label(side, help, Rect2(6, side.size.y - 58, wide - 12, 52), 16 if _big else 13, UiKit.SOFT)
 
 
 func _draw_storage(frame: Control) -> void:
@@ -338,14 +382,21 @@ func _draw_storage(frame: Control) -> void:
 	side.mouse_filter = Control.MOUSE_FILTER_PASS
 	var wide := _side_width - 20.0
 	var store: SlotInventory = _box.storage
-	var rows := ceili(store.max_slots / 3.0)
-	var size := Vector2((wide + 8.0) / 3.0 - 8.0, minf(122.0 if _big else 96.0, (side.size.y - 106.0) / rows - 8.0))
+	var columns := 3 if store.max_slots <= 12 else 6
+	var rows := ceili(store.max_slots / float(columns))
+	var size := Vector2((wide + 8.0) / columns - 8.0, minf(122.0 if _big else 96.0, (side.size.y - 106.0) / rows - 8.0))
 	for i in store.max_slots:
-		SlotView.make(side, Rect2(Vector2(10, 12) + Vector2(i % 3, i / 3) * (size + Vector2(8, 8)), size), store, i, false, self)
+		SlotView.make(side, Rect2(Vector2(10, 12) + Vector2(i % columns, i / columns) * (size + Vector2(8, 8)), size), store, i, false, self)
 	var note := "المس غرضًا لنقله، أو اسحبه" if _big else "انقر على غرض لنقله، أو اسحبه"
 	if _box.has_method("piece_id"):
 		var need: Dictionary = world.upkeep_of(_box)
 		note = "تحمي حتى 25 مترًا حولها\nالصيانة كل يوم: %s" % ("مجانية" if need.is_empty() else Texts.cost(need))
+	if _box.has_method("toggle"):
+		var lit: bool = _box.is_lit()
+		var y := 12.0 + rows * (size.y + 8.0) + 10.0
+		UiKit.button(side, Rect2(10, y, wide, 54), UiKit.style(Color(0.55, 0.20, 0.14) if lit else UiKit.ACCENT, 14), _on_toggle,
+				"إيقاف" if lit else "تشغيل", 22, Color.WHITE if lit else UiKit.INK)
+		note = {"campfire": "خشب للنار، ولحم نيء ليُطبخ", "furnace": "خشب + خام الحديد = قطع معدن", "recycler": "ضع أغراضًا لا تحتاجها لتصبح مواد"}[_box.kind]
 	UiKit.label(side, note, Rect2(10, side.size.y - 86, wide, 76), 18 if _big else 15, UiKit.SOFT)
 
 
@@ -362,6 +413,35 @@ func _on_recipe(id: String) -> void:
 	_draw()
 
 
+## What a recipe needs besides its materials ("" = nothing).
+func _lacks(id: String) -> String:
+	if not Inventory.knows(id):
+		return "غير معروفة"
+	return "تحتاج طاولة عمل %d" % Crafting.bench_of(id) if world.player.bench_level() < Crafting.bench_of(id) else ""
+
+
+func _on_learn() -> void:
+	if Inventory.learn(recipe):
+		GameEvents.show_message("تعلّمت: %s" % Texts.item(_result_of(recipe)))
+	_dirty = true
+
+
+func _on_repair() -> void:
+	if not world.player.is_near("workbench"):
+		GameEvents.show_message("الإصلاح عند طاولة العمل")
+	elif Inventory.repair(_picked):
+		GameEvents.show_message("تم الإصلاح")
+	else:
+		GameEvents.show_message("تحتاج %s" % Texts.cost(Inventory.repair_cost(_picked)))
+	_dirty = true
+
+
+func _on_toggle() -> void:
+	if not _box.toggle():
+		GameEvents.show_message("ضع خشبًا أولًا" if _box.kind != "recycler" else "ضع شيئًا لتفكيكه")
+	_dirty = true
+
+
 func _on_amount(step: int) -> void:
 	amount = clampi(amount + step, 1, 20)
 	_draw()
@@ -369,7 +449,7 @@ func _on_amount(step: int) -> void:
 
 ## From a SlotView. Beside an open box a click carries the stack over.
 func slot_clicked(inv: SlotInventory, slot: int) -> void:
-	if mode == "storage":
+	if mode == "storage" or inv == Inventory.wear:
 		slot_quick(inv, slot)
 	else:
 		_picked = slot if slot != _picked and not inv.at(slot).is_empty() else -1
@@ -381,6 +461,10 @@ func slot_quick(inv: SlotInventory, slot: int) -> void:
 	if inv.at(slot).is_empty():
 		return
 	var bag := Inventory.bag()
+	if mode != "storage" and inv == bag and Inventory.put_on(slot):
+		_picked = -1
+		_dirty = true
+		return
 	var to := bag if mode != "storage" or inv != bag else _box.storage as SlotInventory
 	if Inventory.send_slot(inv, slot, to) == 0:
 		GameEvents.show_message("لا يوجد مكان هناك")
@@ -403,7 +487,10 @@ func _on_split() -> void:
 
 func use_picked() -> void:
 	var id: String = Inventory.bag().at(_picked).get("id", "")
-	if world.player.is_usable(id):
+	if Inventory.put_on(_picked):
+		_picked = -1
+		_dirty = true
+	elif world.player.is_usable(id):
 		if not world.player._is_full(id):
 			world.player.use_item(id)
 		_dirty = true
@@ -421,7 +508,7 @@ static func _result_of(id: String) -> String:
 
 func start_job() -> bool:
 	var data := Crafting.get_recipe(recipe)
-	if not job.is_empty() or recipe in SOON or not Crafting.can_craft(data, Inventory, amount):
+	if not job.is_empty() or not _lacks(recipe).is_empty() or not Crafting.can_craft(data, Inventory, amount):
 		return false
 	var time := maxf(0.1, float(data.get("craftTime", 1)))
 	job = {"id": recipe, "left": time, "time": time, "count": amount}
@@ -446,6 +533,7 @@ func _run_job(delta: float) -> void:
 		if not result["ok"]:
 			job = {}
 			return
+		Sfx.play("craft")
 		GameEvents.show_message("تم صنع: %s" % Texts.item(_result_of(job["id"])))
 		job["count"] -= 1
 		job["left"] = job["time"]

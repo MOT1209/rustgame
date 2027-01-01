@@ -23,6 +23,7 @@ const Builder := preload("res://scripts/player/builder.gd")
 
 const MAX_HEALTH := 100.0
 const MAX_HUNGER := 100.0
+const COMFORT_HEAL := 1.5
 
 # The verified survival system (port of js/player/survival.ts). The player's
 # own numbers below stay as they are, but the tick now also drives thirst,
@@ -32,6 +33,7 @@ const Stamina := preload("res://scripts/core/stamina.gd")
 const Damage := preload("res://scripts/core/damage.gd")
 const Items := preload("res://scripts/core/items.gd")
 const Config := preload("res://scripts/core/config.gd")
+const Arrow := preload("res://scripts/world/arrow.gd")
 
 @onready var camera_pivot: Node3D = $CameraPivot
 @onready var camera: Camera3D = $CameraPivot/Camera3D
@@ -55,7 +57,10 @@ var radiation := 0.0
 var bleeding := 0.0
 
 var first_person := true
+var look: Dictionary = {}
 var _hands: Node3D
+var _arm: MeshInstance3D
+var _worn_before := "?"
 ## The chosen belt slot, -1 = bare hands.
 var belt_slot := 0
 var _slot_before := -1
@@ -66,6 +71,7 @@ var _held_node: Node3D
 var _hit_wait := 0.0
 var _bob := 0.0
 var _landing := 0.0
+var _shake := 0.0
 var _hand_swing := 0.0
 var _spawn_pos := Vector3.ZERO
 var _was_on_floor := true
@@ -75,6 +81,11 @@ var _last_hunger_int := -1
 var _is_sprinting := false
 var _sprint_locked := false  # exhausted: release Shift before sprinting again
 var _is_night := false
+var crouching := false
+var has_bed := false
+var _geiger := 0.0
+var _step_at := 0.0
+var _pull := -1.0  # how long the bow is drawn, -1 = not
 var _was_freezing := false
 var _torch_light: OmniLight3D
 
@@ -91,6 +102,7 @@ func _ready() -> void:
 	_apply_view()
 	_push_stats(true)
 	Inventory.changed.connect(sync_hand)
+	Inventory.changed.connect(_show_clothes)
 	sync_hand(true)
 
 func _setup_torch() -> void:
@@ -106,6 +118,7 @@ func _setup_torch() -> void:
 func set_torch_lit(lit: bool) -> void:
 	if _torch_light:
 		_torch_light.light_energy = 2.4 if lit and Inventory.has("torch") else 0.0
+		_torch_light.visible = _torch_light.light_energy > 0.0
 
 ## The world tells the player when the cold part of the night is on.
 func set_night(night: bool) -> void:
@@ -119,10 +132,26 @@ func _setup_hands() -> void:
 	_hands.name = "Hands"
 	camera.add_child(_hands)
 	var arm := GameModels.show(GameModels.forearm(), 0.006)
+	_arm = arm
 	arm.rotation = Vector3(0.35, 0.30, 0)
 	_hands.add_child(arm)
 	arm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	hold("")
+
+# --- look and clothes ---
+
+func set_look(data: Variant) -> void:
+	look = visual.read_look(data)
+	_worn_before = "?"
+	_show_clothes()
+
+func _show_clothes() -> void:
+	var ids: Array = Inventory.wear.ids()
+	if str(ids) == _worn_before:
+		return
+	_worn_before = str(ids)
+	visual.dress(ids, "", look)
+	_arm.mesh = GameModels.forearm(visual.SKINS[visual.look["skin"]], Clothes.sleeve(ids), Clothes.glove(ids))
 
 # --- the belt and the hand ---
 
@@ -188,6 +217,16 @@ static func is_usable(id: String) -> bool:
 func _use_hand() -> bool:
 	var id := hand()
 	var target := builder.target()
+	if id == "bow":
+		if Inventory.has("arrow"):
+			_pull = 0.0
+			Sfx.play("draw")
+		else:
+			GameEvents.show_message("تحتاج سهامًا. اصنعها من الخشب والحجر")
+		return true
+	if id == "pistol":
+		_shoot()
+		return true
 	if id == "hammer" and target != null and target.has_method("set_tier"):
 		builder.upgrade()
 		return true
@@ -226,7 +265,7 @@ func hold(item: String) -> void:
 			_held_node.scale = Vector3.ONE * 0.24
 			_held_node.position = Vector3(-0.05, 0.07, -0.08)
 			_held_node.rotation = Vector3(1.0, 0.25, 0)
-		"stone_hatchet", "stone_pickaxe", "hammer", "spear", "bow":
+		"stone_hatchet", "stone_pickaxe", "metal_hatchet", "metal_pickaxe", "hammer", "spear", "bow", "pistol":
 			_held_node.rotation = Vector3(-0.42, 0.10, 0.12)
 			_held_node.position = Vector3(-0.01, 0.09, -0.04)
 			_held_node.scale = Vector3.ONE * 0.8
@@ -281,6 +320,7 @@ func turn_view(by: Vector2) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_released("attack"):
 		_attacking = false
+		_release_bow()
 	# A finger also sends mouse events; TouchControls already handles it.
 	if input_locked or (event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION):
 		return
@@ -301,6 +341,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	var click := event.is_action_pressed("attack")
 	if event is InputEventMouseButton and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif event.is_action_pressed("crouch"):
+		crouching = not crouching
 	elif event.is_action_pressed("toggle_camera"):
 		first_person = not first_person
 		_apply_view()
@@ -314,6 +356,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_hit()
 	elif event.is_action_pressed("interact"):
 		_interact()
+	elif event.is_action_pressed("turn_piece"):
+		builder.turn_target()
 	elif event.is_action_pressed("upgrade_build"):
 		builder.upgrade()
 	elif event.is_action_pressed("demolish"):
@@ -350,9 +394,16 @@ func _physics_process(delta: float) -> void:
 		_die()
 	_keep_on_map()
 	_face_movement_direction()
-	visual.animate(Vector2(velocity.x, velocity.z).length(), is_on_floor(), delta)
+	visual.animate(Vector2(velocity.x, velocity.z).length(), is_on_floor(), delta, crouching, is_swimming())
+	camera_pivot.position.y = move_toward(camera_pivot.position.y, 1.08 if crouching else EYE_HEIGHT, delta * 4.0)
 	_move_camera(delta)
 	_hit_wait = maxf(0.0, _hit_wait - delta)
+	_shake = move_toward(_shake, 0.0, delta * 3.5)
+	if _pull >= 0.0:
+		_pull += delta
+		if input_locked or hand() != "bow":
+			_pull = -1.0
+	camera.fov = lerpf(camera.fov, 72.0 - 14.0 * clampf(_pull, 0.0, 1.0), 0.15)
 	if input_locked or builder.active:
 		_attacking = false
 	elif _attacking:
@@ -380,15 +431,39 @@ func _apply_stats(stats: Dictionary) -> void:
 	stamina = stats["stamina"]
 	temperature = stats["temperature"]
 	radiation = stats["radiation"]
-	bleeding = stats["bleeding"]
+	bleeding = maxf(0.0, stats["bleeding"] - get_process_delta_time() / 40.0)  # a small wound closes by itself
 
 ## True when the player stands near a bonfire (the fire warms them up).
 func _is_near_fire() -> bool:
 	for node in get_tree().get_nodes_in_group("bonfire"):
 		var fire := node as Node3D
-		if fire != null and global_position.distance_to(fire.global_position) <= 4.0:
+		if fire != null and fire.is_lit() and global_position.distance_to(fire.global_position) <= 4.0:
 			return true
 	return false
+
+## Resting near a fire, a tent, a bed or a rug heals, but not on an empty stomach.
+func _is_comfortable() -> bool:
+	if hunger <= 0.0 or thirst <= 0.0 or temperature <= Config.CRITICAL_THRESHOLD:
+		return false
+	return _is_near_fire() or get_tree().get_nodes_in_group("comfort").any(
+			func(n: Node3D) -> bool: return n.global_position.distance_to(global_position) < 3.5)
+
+## The best workbench within reach: 0 = none.
+func bench_level() -> int:
+	var best := 0
+	for node in get_tree().get_nodes_in_group("workbench"):
+		if node.global_position.distance_to(global_position) < 5.0:
+			best = maxi(best, node.level())
+	return best
+
+func is_near(group: String) -> bool:
+	return get_tree().get_nodes_in_group(group).any(
+			func(n: Node3D) -> bool: return n.global_position.distance_to(global_position) < 5.0)
+
+func set_home(pos: Vector3) -> void:
+	has_bed = true
+	_spawn_pos = pos
+	GameEvents.show_message("ستعود إلى هذا السرير بعد الموت")
 
 func _tick_survival(delta: float) -> void:
 	# The verified tick (js/player/survival.ts): hunger, thirst, temperature,
@@ -399,6 +474,8 @@ func _tick_survival(delta: float) -> void:
 		"near_fire": _is_near_fire(),
 		"is_night": _is_night,
 		"in_water": is_swimming(),
+		"is_raining": get_parent().weather.is_raining() and not get_parent().weather.is_sheltered(),
+		"in_radiation": get_parent().is_radioactive(global_position),
 	})
 
 	# The stamina rules come from the same port (js/player/stamina.ts).
@@ -406,8 +483,21 @@ func _tick_survival(delta: float) -> void:
 		"want_sprint": _is_sprinting,
 		"freezing": result["freezing"],
 	})
+	# Warm clothes slow the cold down, a suit keeps the radiation out.
+	var safe := Inventory.protection()
+	stats["temperature"] += maxf(0.0, temperature - stats["temperature"]) * safe["cold"]
+	stats["radiation"] -= maxf(0.0, stats["radiation"] - radiation) * safe["rad"]
+	if stats["health"] > 0.0 and _is_comfortable():
+		stats["health"] = minf(MAX_HEALTH, stats["health"] + COMFORT_HEAL * delta)
 	_apply_stats(stats)
 	_warn_about(result["events"])
+	if get_parent().is_radioactive(global_position):
+		_geiger -= delta
+		if _geiger <= 0.0:
+			_geiger = 0.5
+			Sfx.play("geiger")
+			if radiation > 5.0 and radiation < 6.5:
+				GameEvents.show_message("إشعاع! البدلة الصفراء تحميك")
 	if result["freezing"] and not _was_freezing:
 		GameEvents.show_message("أنت تتجمد من البرد! اقترب من نار المخيم")
 	_was_freezing = result["freezing"]
@@ -443,6 +533,7 @@ func _push_stats(force := false) -> void:
 		_last_hunger_int = hu
 		GameEvents.notify_player_hunger(hunger, MAX_HUNGER)
 	GameEvents.notify_player_vitals(thirst, stamina, temperature)
+	GameEvents.notify_radiation(radiation)
 
 ## After loading: show the restored values at once.
 func refresh_hud() -> void:
@@ -462,12 +553,33 @@ func heal(amount: float) -> void:
 	health = clampf(health + amount, 0.0, MAX_HEALTH)
 	_push_stats()
 
+## An animal or a guard hit the player.
+func hurt(amount: float, bleeds := false) -> void:
+	Sfx.play("hurt")
+	GameEvents.notify_hurt(amount)
+	_shake = 1.0
+	visual.flinch()
+	var before := health
+	take_damage(amount * (1.0 - Inventory.protection()["hit"]))
+	if bleeds and health > 0.0 and health < before:
+		if bleeding <= 0.0:
+			GameEvents.show_message("أنت تنزف! " + _how("heal", "الضماد", "للعلاج"))
+		bleeding = 1.0
+
+## Wolves keep away from fire.
+func has_fire() -> bool:
+	return hand() == "torch" or _is_near_fire()
+
 func _die() -> void:
-	GameEvents.show_message("لقد متّ. عدت إلى نقطة البداية")
+	var lost := Inventory.take_all()
+	get_parent().drop_sack(global_position, lost)
+	GameEvents.show_message("لقد متّ. " + ("أغراضك في حقيبة حيث سقطت" if not lost.is_empty() else "عدت إلى نقطة البداية"))
 	global_position = _spawn_pos
 	velocity = Vector3.ZERO
 	_fall_speed = 0.0
 	# The same respawn values as the JS game (doRevive in js/game.js).
+	crouching = false
+	GameEvents.notify_death()
 	health = MAX_HEALTH
 	hunger = 80.0
 	thirst = 80.0
@@ -524,6 +636,7 @@ func use_item(item: String) -> bool:
 	if Items.get_food_def(item).is_empty() or not Inventory.consume(item):
 		return false
 	_apply_food(item)
+	Sfx.play("drink" if item == "water" else "eat")
 	GameEvents.show_message("%s %s" % ["شربت" if item == "water" else "أكلت", Texts.item(item)])
 	return true
 
@@ -567,6 +680,7 @@ func _keep_on_map() -> void:
 func _handle_jump() -> void:
 	if not input_locked and Input.is_action_just_pressed("jump") and is_on_floor() and stamina >= Config.JUMP_DRAIN:
 		velocity.y = JUMP_VELOCITY
+		crouching = false
 		stamina -= Config.JUMP_DRAIN
 
 func _handle_movement(delta: float) -> void:
@@ -577,7 +691,9 @@ func _handle_movement(delta: float) -> void:
 	elif stamina < Config.MINIMUM_SPRINT_STAMINA:
 		_sprint_locked = true
 	_is_sprinting = wants_sprint and not _sprint_locked and input_dir.length() > 0.1
-	var speed := RUN_SPEED if _is_sprinting else WALK_SPEED
+	if _is_sprinting:
+		crouching = false
+	var speed := RUN_SPEED if _is_sprinting else (WALK_SPEED * 0.5 if crouching else WALK_SPEED)
 	var direction := (transform.basis * Vector3(input_dir.x, 0.0, input_dir.y))  # half a push walks slowly
 	if is_swimming():
 		speed *= 0.5
@@ -600,6 +716,10 @@ func _move_camera(delta: float) -> void:
 	var speed := Vector2(velocity.x, velocity.z).length()
 	if is_on_floor():
 		_bob += speed * delta * 1.7
+		if speed > 1.0 and _bob > _step_at:
+			_step_at = _bob + PI
+			Sfx.play("step_wood" if global_position.y > get_parent().terrain.height_at(global_position.x, global_position.z) + 0.15 else "step",
+					Vector3.INF, -12.0 if crouching else -4.0)
 	_landing = move_toward(_landing, 0.0, delta * 0.8)
 	var amount := clampf(speed / RUN_SPEED, 0.0, 1.0)
 	var sway := Vector3(cos(_bob * 0.5) * 0.045, -absf(sin(_bob * 0.5)) * 0.065, 0) * amount
@@ -610,9 +730,10 @@ func _move_camera(delta: float) -> void:
 	else:
 		camera.position = _third_person_spot()
 
+	camera.position += Vector3(randf_range(-1, 1), randf_range(-1, 1), 0) * 0.05 * _shake
 	_hand_swing = move_toward(_hand_swing, 0.0, delta * 2.8)
 	var chop := sin(_hand_swing * PI)
-	_hands.position = Vector3(0.30, -0.27, -0.52) - sway * 0.7 + Vector3(-0.14, 0.05, -0.16) * chop
+	_hands.position = Vector3(0.30, -0.27, -0.52) - sway * 0.7 + Vector3(-0.14, 0.05, -0.16) * chop + Vector3(-0.10, 0.04, 0.10) * clampf(_pull, 0.0, 1.0)
 	_hands.rotation = Vector3(-1.0 * chop, 0.35 * chop, 0.15 * chop)
 
 ## Behind the right shoulder; moves closer when something is in the way.
@@ -645,44 +766,146 @@ func _step_up(delta: float) -> void:
 func _hit() -> void:
 	if _hit_wait > 0.0:
 		return
-	_hit_wait = HIT_COOLDOWN
+	var tool := hand()
+	var weapon := ToolRules.melee(tool)
+	_hit_wait = weapon[2]
 	var from := camera.global_position
+	var prey := _alive_ahead(weapon[1])
+	if prey != null:
+		swing()
+		Sfx.play("punch", prey.global_position)
+		GameEvents.notify_hit(prey.hurt(weapon[0]))
+		if ToolRules.HITS.has(tool):
+			Inventory.wear_out(belt_slot)
+		return
 	# In third person the camera stands further back than the eyes.
 	var reach := INTERACT_RANGE + from.distance_to(camera_pivot.global_position)
 	var to := from + -camera.global_transform.basis.z * reach
-	var query := PhysicsRayQueryParameters3D.create(from, to, INTERACT_MASK)
+	var query := PhysicsRayQueryParameters3D.create(from, to, INTERACT_MASK | 16)
 	var result := get_world_3d().direct_space_state.intersect_ray(query)
 	var collider: Object = result.get("collider")
 	if collider != null and collider.has_method("gather"):
-		_gather_from(collider)
+		_gather_from(collider, result["position"])
+	else:
+		Sfx.play("swing", Vector3.INF, -6.0)
 	swing()
+
+## The living thing in front of the player. A near miss still counts: nobody
+## aims well at a running wolf.
+func _alive_ahead(reach: float) -> Node3D:
+	var eyes := camera_pivot.global_position
+	var ahead := -camera.global_basis.z
+	var best: Node3D = null
+	var nearest := reach
+	for node: Node3D in get_tree().get_nodes_in_group("creature"):
+		var way := node.global_position + Vector3(0, 0.7, 0) - eyes
+		var far := way.length() - 0.5
+		if node.is_dead() or far > nearest or way.normalized().dot(ahead) < (0.80 if far < 1.6 else 0.90):
+			continue
+		var wall := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eyes, eyes + way, 5))
+		if wall.is_empty():
+			nearest = far
+			best = node
+	return best
+
+## Lets the arrow go: the longer the pull, the faster it flies.
+func _release_bow() -> void:
+	var pull := _pull
+	_pull = -1.0
+	if pull < 0.2 or hand() != "bow" or not Inventory.consume("arrow"):
+		return
+	swing()
+	Sfx.play("bow")
+	_launch({"id": "arrow", "count": 1}, lerpf(16.0, 46.0, clampf(pull / 0.9, 0.0, 1.0)), ToolRules.ARROW * lerpf(0.5, 1.0, clampf(pull / 0.9, 0.0, 1.0)))
+	Inventory.wear_out(belt_slot)
+
+func _throw_spear() -> void:
+	if _hit_wait > 0.0:
+		return
+	_hit_wait = 0.8
+	var item := Inventory.bag().at(belt_slot).duplicate()
+	item["wear"] = int(item.get("wear", 0)) + 3
+	Inventory.bag().take(belt_slot, 1)
+	Inventory.changed.emit()
+	swing()
+	Sfx.play("swing")
+	_launch(item, 24.0, 50.0)
+
+func _launch(item: Dictionary, speed: float, damage: float) -> void:
+	var arrow := Arrow.new()
+	arrow.item = item
+	arrow.damage = damage
+	arrow.velocity = -camera.global_basis.z * speed + Vector3(0, 1.0, 0)
+	arrow.position = camera_pivot.global_position - camera.global_basis.z * 0.6
+	get_parent().add_child(arrow)
+
+func _shoot() -> void:
+	if _hit_wait > 0.0:
+		return
+	_hit_wait = 0.35
+	if not Inventory.consume("ammo"):
+		Sfx.play("click")
+		GameEvents.show_message("لا يوجد رصاص")
+		return
+	var from := camera_pivot.global_position
+	var to := from - camera.global_basis.z * 70.0
+	var result := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, 21))
+	if not result.is_empty():
+		to = result["position"]
+		if result["collider"].has_method("hurt"):
+			GameEvents.notify_hit(result["collider"].hurt(ToolRules.BULLET))
+		else:
+			Fx.burst(get_parent(), to, Color(0.7, 0.68, 0.62))
+	var muzzle := from - camera.global_basis.z * 0.8 + camera.global_basis.x * 0.2 - camera.global_basis.y * 0.15
+	Fx.trail(get_parent(), muzzle, to)
+	Fx.flash(get_parent(), muzzle, Color(1.0, 0.8, 0.4))
+	Sfx.play("shot")
+	turn_view(Vector2(randf_range(-0.01, 0.01), -0.03))
+	swing()
+	Inventory.wear_out(belt_slot)
 
 ## Doors, boxes and the cupboard; anything else is a hit.
 func _interact() -> void:
 	var node := builder.target()
 	if node != null and node.has_method("interact") and not node.prompt().is_empty():
 		node.interact()
+	elif hand() == "spear":
+		_throw_spear()
 	else:
 		_hit()
 
-func _gather_from(node: Object) -> void:
-	var tool: String = node.best_tool()
-	var power := 2 if not tool.is_empty() and hand() == tool else 1
-	var drops: Dictionary = node.drops(power)
+func _gather_from(node: Object, at := Vector3.INF) -> void:
+	var tool := hand()
+	var power := ToolRules.power(node.tool_kind(), tool)
+	var hits := 2 if node.is_sweet(at) else 1
+	var drops: Dictionary = node.drops(power, hits)
 	if drops.is_empty():
 		return
 	if not drops.keys().any(func(item: String) -> bool: return Inventory.room_for(item) > 0):
 		GameEvents.show_message("الحقيبة ممتلئة!")
 		return
-	node.gather(power)
+	node.gather(power, hits)
+	node.move_mark(at)
+	var chips: Array = {"Axe": ["chop", Color(0.72, 0.52, 0.32)], "Pickaxe": ["stone", Color(0.62, 0.61, 0.66)], "Any": ["metal", Color(0.62, 0.42, 0.28)]} \
+			.get(node.tool_kind(), ["leaves", Color(0.42, 0.58, 0.26)])
+	Sfx.play(chips[0], at if at.is_finite() else global_position)
+	Fx.burst(get_parent(), at if at.is_finite() else node.global_position + Vector3(0, 0.6, 0), chips[1], 16 if hits == 2 else 8)
+	if hits == 2:
+		Sfx.play("metal", Vector3.INF, -12.0)
 	stamina = maxf(0.0, stamina - Config.GATHER_DRAIN)
 	var gained: PackedStringArray = []
 	for item in drops:
 		var got := Inventory.add_up_to(item, int(drops[item]))
 		if got > 0:
 			gained.append("+%d %s" % [got, Texts.item(item)])
-	if power == 1 and not _told_about_tools and Inventory.has(tool):
+	var better := ""
+	for id in ToolRules.GATHER.get(node.tool_kind(), {}):
+		if Inventory.has(id):
+			better = id
+	if power == 1 and not _told_about_tools and not better.is_empty():
 		_told_about_tools = true
-		GameEvents.show_message("أمسك «%s» من الشريط لتجمع الضعف" % Texts.item(tool))
+		GameEvents.show_message("أمسك «%s» من الشريط لتجمع أكثر" % Texts.item(better))
 	elif not gained.is_empty():
 		GameEvents.show_message("   ".join(gained))
+	if ToolRules.HITS.has(tool):
+		Inventory.wear_out(belt_slot)

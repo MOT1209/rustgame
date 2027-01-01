@@ -25,6 +25,10 @@ func _check(cond: bool, label: String) -> void:
 
 func _process(_delta: float) -> bool:
 	_frame += 1
+	if _frame == 2:
+		_check(_player != null and _world.wildlife != null, "the world is there")
+		_world.wildlife.enabled = false
+		_world.weather.frozen = true
 	if _frame == 30:
 		_phase_gather()
 	elif _frame == 40:
