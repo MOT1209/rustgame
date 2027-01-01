@@ -2,8 +2,9 @@ extends SceneTree
 ## Headless PLAY test: opens the real world scene, presses the real keys and
 ## fails on ANY script error — the unit suites only cover scripts/core.
 ##
-##   godot --headless --path rust-1 --script res://tests/play_test.gd
+##   godot --headless --fixed-fps 60 --path rust-1 --script res://tests/play_test.gd
 ##
+## The fixed step keeps the timing the same on slow and fast computers.
 ## Exits 0 when everything is green, 1 otherwise.
 
 ## Collects engine/script errors. GDScript errors do not change the exit code
@@ -40,6 +41,7 @@ var _hud: Node
 var _inv: Node
 var _controls: Node
 var BuildRules_: Script
+var _said: PackedStringArray = []
 
 
 func _initialize() -> void:
@@ -55,6 +57,8 @@ func _run() -> void:
 	_controls.reset_keys()
 	_controls.reset_touch()
 	BuildRules_ = load("res://scripts/core/build_rules.gd")
+	TranslationServer.set_locale("ar")  # most players have an Arabic phone
+	root.get_node("GameEvents").message_shown.connect(func(text: String) -> void: _said.append(text))
 	SaveSystem.erase(KEY)
 	_world = load("res://scenes/world/world.tscn").instantiate()
 	_world.save_key = KEY
@@ -64,6 +68,7 @@ func _run() -> void:
 	_hud = _world.get_node("HUD")
 	_no_errors("the world opens")
 
+	_test_arabic_screen()
 	await _test_bag()
 	await _test_crafting()
 	_test_bag_size()
@@ -71,6 +76,8 @@ func _run() -> void:
 	await _test_death()
 	await _test_house()
 	await _test_storage()
+	await _test_nothing_lost()
+	await _test_messages()
 	await _test_stamina()
 	await _test_world_edge()
 	await _test_gather_by_hand()
@@ -333,6 +340,105 @@ func _test_storage() -> void:
 		if node.get_meta("structure") == "Box":
 			node.storage.add("cloth", 9)
 	_no_errors("storage and upkeep")
+
+
+## The screens are laid out by hand, so an Arabic system must not mirror them.
+func _test_arabic_screen() -> void:
+	var screen := root.get_visible_rect()
+	_check(TranslationServer.get_locale() == "ar" and screen.encloses(_hud.health_bar.get_global_rect()),
+			"the vitals are on the screen in Arabic %s" % _hud.health_bar.get_global_rect())
+	_world.menu.open("craft")
+	var outside := 0
+	for node: Control in _world.menu._root.find_children("*", "Button", true, false):
+		outside += int(not screen.encloses(node.get_global_rect()))
+	_check(outside == 0, "the crafting buttons are on the screen in Arabic (%d outside)" % outside)
+	_world.menu.close()
+
+
+func _test_nothing_lost() -> void:
+	# Hitting a tree with a nearly full stack.
+	var tree: Node
+	for node in _world._live_nodes.values():
+		if node.kind == 0 and node.hits_left == 5:
+			tree = node
+			break
+	_inv.reset()
+	_inv.add("wood", 995)
+	_player._gather_from(tree)
+	_check(_inv.count("wood") == 1000 and tree.hits_left == 4, "the stack is filled up (%d)" % _inv.count("wood"))
+	_player._gather_from(tree)
+	_check(tree.hits_left == 4, "a full bag does not use up the tree")
+
+	# A cupboard that falls down, and a box that stood on the same foundation.
+	var at := Vector2i(3, -2)
+	var base: float = _world.terrain.height_at(9, -6) + 2.0
+	_inv.reset()
+	_inv.add("wood", 800)
+	var ground: Node = _world.add_piece(BuildRules_.entry("foundation", at, 0, 0, base))
+	var cupboard: Node = _world.add_piece(BuildRules_.entry("cupboard", at, 0, 0, base))
+	cupboard.storage.add("wood", 500)
+	var box: Node3D = _world.add_structure("Box", Vector3(10, base, -5), 0.0)
+	await _frames(3)
+	var before: Array = _world.structures()
+	_world.remove_piece(ground)
+	await _frames(3)
+	var wood: int = _inv.count("wood")
+	var spare: Node
+	for node in _world.structures():
+		if not node in before:
+			spare = node
+			wood += node.storage.count("wood")
+	_check(_inv.count("wood") == 1000 and wood == 1300, "what does not fit into the bag lies in a box (%d)" % wood)
+	_check(absf(box.position.y - _world.terrain.height_at(10, -5)) < 0.3, "a box falls with its floor (%.1f)" % box.position.y)
+	box.free()
+	if spare:
+		spare.free()
+
+	# The hammer does not destroy what the bag can not take.
+	_inv.reset()
+	_inv.add("hammer")
+	for id in load("res://scripts/core/items.gd").registry():
+		if _inv.used_slots() < _inv.capacity and id != "campfire":
+			_inv.add(id)
+	var fire: Node3D = _world.add_structure("Bonfire", _player.global_position + Vector3(0, 0, -30), 0.0)
+	_player.builder._target = fire
+	_player.builder._demolish_wait = 1.0
+	_check(not _player.builder.demolish() and not fire.is_queued_for_deletion(), "a full bag keeps the campfire standing")
+	fire.free()
+	_inv.reset()
+	_no_errors("keeping every item")
+
+
+func _test_messages() -> void:
+	_player.thirst = 60.01
+	_said.clear()
+	_player._tick_survival(1.0)
+	_check("T" in " ".join(_said), "the thirst message names the real key: %s" % " ".join(_said))
+	_controls.touch = true
+	_player.thirst = 60.01
+	_said.clear()
+	_player._tick_survival(1.0)
+	_check("«شرب»" in " ".join(_said), "and the button on a phone")
+	var texts: Script = load("res://scripts/ui/texts.gd")  # needs the autoloads, like world.gd
+	_check("«بناء»" in texts.about("building_plan") and not "{" in texts.about("hammer"), "the item texts do the same")
+	_controls.touch = false
+	_player.thirst = 100.0
+
+	_player.temperature = 25.01
+	_player._is_night = true
+	_said.clear()
+	for i in 3:
+		_player._tick_survival(0.1)
+	_check(_said.size() == 1 and "البرد" in _said[0], "freezing warns once: %s" % " ".join(_said))
+	_player.temperature = 100.0
+
+	_said.clear()
+	_player.health = 100.0
+	_player._was_on_floor = false
+	_player._fall_speed = -40.0
+	_player._apply_fall_damage()
+	_check(not _said.is_empty() and "متّ" in _said[-1], "a deadly fall ends with the death message")
+	_no_errors("the messages")
 
 
 func _test_bag_size() -> void:

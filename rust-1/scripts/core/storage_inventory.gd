@@ -65,6 +65,16 @@ func can_accept(id: String, amount: int) -> bool:
 	return amount <= limit
 
 
+## How many more of this item fit.
+func room_for(id: String) -> int:
+	if not _known(id):
+		return 0
+	var have := count(id)
+	if have == 0 and max_slots > 0 and items.size() >= max_slots:
+		return 0
+	return maxi(0, Items.get_stack_limit(id) - have)
+
+
 ## Adds items. Returns the amount actually added (a full stack or a full
 ## slot list can clamp it to 0).
 func add(id: String, amount: int = 1) -> int:

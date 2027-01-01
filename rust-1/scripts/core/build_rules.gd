@@ -197,15 +197,29 @@ func is_allowed(e: Dictionary) -> bool:
 
 
 ## Every free slot where this piece could go now (not for foundations).
-func options(piece: String, turn := 0) -> Array:
+## `near` (cell, level, base) -> bool leaves cells out before the slow checks.
+func options(piece: String, turn := 0, near := Callable()) -> Array:
 	var found := {}
+	var seen := {}  # a cell and level is checked once, however many pieces are around it
+	var steps := [Vector2i.ZERO] + SIDES
+	var sides := [0, 1, 2, 3] if piece in WALLS else [turn]
+	var lowest := 1 if piece in ["floor", "roof"] else 0
+	var around := {}
 	for slot in slots.values():
-		for step in [Vector2i.ZERO] + SIDES:
+		var place := Vector3i(slot["cell"].x, slot["level"], slot["cell"].y)
+		if around.has(place):
+			continue
+		around[place] = true
+		for step: Vector2i in steps:
 			var cell: Vector2i = slot["cell"] + step
-			for level in [slot["level"], slot["level"] + 1]:
-				if level == 0 and piece in ["floor", "roof"]:
+			for level: int in [slot["level"], slot["level"] + 1]:
+				var spot := Vector3i(cell.x, level, cell.y)
+				if level < lowest or seen.has(spot):
 					continue
-				for side in ([0, 1, 2, 3] if piece in WALLS else [turn]):
+				seen[spot] = true
+				if near.is_valid() and not near.call(cell, level, slot["base"]):
+					continue
+				for side: int in sides:
 					var e := entry(piece, cell, level, side, slot["base"])
 					if not found.has(e["key"]) and is_allowed(e):
 						found[e["key"]] = e

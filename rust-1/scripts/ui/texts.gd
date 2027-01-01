@@ -14,13 +14,14 @@ const ITEMS := {
 	"canned_food": "طعام معلّب", "water": "ماء", "backpack": "حقيبة ظهر", "tent": "خيمة",
 }
 
+## {action} becomes the key or phone button of that action.
 const ABOUT := {
 	"stone_hatchet": "يضاعف الخشب من كل ضربة على الشجرة",
 	"stone_pickaxe": "يضاعف الحجر والحديد والكبريت",
-	"hammer": "ترقية البيت وإصلاحه (H) وهدمه (X)",
+	"hammer": "ترقية البيت وإصلاحه ({upgrade_build}) وهدمه ({demolish})",
 	"torch": "تضيء طريقك تلقائيًا في الليل",
 	"campfire": "تدفئك ليلًا وتعيد صحتك",
-	"building_plan": "يفتح وضع البناء بزر Q",
+	"building_plan": "يفتح وضع البناء بزر {build_open}",
 	"wooden_door": "علّقه على مدخل باب بزر التفاعل",
 	"bandage": "يعيد 25 صحة ويوقف النزيف",
 	"syringe": "تعيد 50 صحة فورًا",
@@ -32,6 +33,13 @@ const TIERS := {"Twig": "أغصان", "Wood": "خشب", "Stone": "حجر", "Shee
 
 static func item(id: String) -> String:
 	return ITEMS.get(id, id)
+
+
+static func about(id: String) -> String:
+	var text: String = ABOUT.get(id, "")
+	for action in Controls.ACTIONS:
+		text = text.replace("{%s}" % action, Controls.hint(action))
+	return text
 
 
 static func cost(items: Dictionary) -> String:

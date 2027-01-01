@@ -111,7 +111,7 @@ func interact() -> void:
 			hang_door()
 			GameEvents.show_message("تم تعليق الباب")
 		else:
-			GameEvents.show_message("تحتاج بابًا خشبيًا. اصنعه من التصنيع (C)")
+			GameEvents.show_message("تحتاج بابًا خشبيًا. اضغط %s واصنعه" % Controls.hint("craft_menu"))
 
 
 func save_data() -> Dictionary:

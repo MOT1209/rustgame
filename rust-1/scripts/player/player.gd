@@ -70,6 +70,7 @@ var _last_hunger_int := -1
 var _is_sprinting := false
 var _sprint_locked := false  # exhausted: release Shift before sprinting again
 var _is_night := false
+var _was_freezing := false
 var _torch_light: OmniLight3D
 
 func _ready() -> void:
@@ -292,6 +293,9 @@ func _tick_survival(delta: float) -> void:
 	})
 	_apply_stats(stats)
 	_warn_about(result["events"])
+	if result["freezing"] and not _was_freezing:
+		GameEvents.show_message("أنت تتجمد من البرد! اقترب من نار المخيم")
+	_was_freezing = result["freezing"]
 
 	# Thirst, hunger, cold and bleeding damage the health inside the tick, so
 	# the death check belongs here as well as in take_damage().
@@ -304,7 +308,7 @@ func _warn_about(events: Array) -> void:
 	for event in events:
 		match event["to"]:
 			Survival.STATE_THIRSTY:
-				GameEvents.show_message("أنت عطشان. اضغط R لتشرب")
+				GameEvents.show_message("أنت عطشان. اضغط %s لتشرب" % Controls.hint("drink_water"))
 			Survival.STATE_HUNGRY:
 				GameEvents.show_message("أنت جائع. اضغط %s لتأكل" % Controls.hint("eat_food"))
 			Survival.STATE_DEHYDRATED, Survival.STATE_STARVING, Survival.STATE_CRITICAL:
@@ -331,7 +335,7 @@ func take_damage(amount: float, silent := false) -> void:
 	health = clampf(health - amount, 0.0, MAX_HEALTH)
 	_push_stats()
 	if not silent and health < 30.0 and health > 0.0:
-		GameEvents.show_message("صحتك منخفضة! اضغط B للعلاج")
+		GameEvents.show_message("صحتك منخفضة! اضغط %s للعلاج" % Controls.hint("heal"))
 	if health <= 0.0:
 		_die()
 
@@ -362,8 +366,9 @@ func _apply_fall_damage() -> void:
 	if is_on_floor() and not _was_on_floor:
 		if _fall_speed < -12.0:
 			var dmg := (-_fall_speed - 12.0) * 8.0
-			take_damage(dmg)
+			# First, so that a warning or the death message stays on the screen.
 			GameEvents.show_message("ضرر السقوط: %d" % int(dmg))
+			take_damage(dmg)
 		_landing = clampf(-_fall_speed * 0.018, 0.0, 0.22)
 		_fall_speed = 0.0
 	_was_on_floor = is_on_floor()
@@ -546,13 +551,19 @@ func _interact() -> void:
 
 func _gather_from(node: Object) -> void:
 	var tool: String = node.best_tool()
-	var drops: Dictionary = node.gather(2 if not tool.is_empty() and Inventory.has(tool) else 1)
+	var power := 2 if not tool.is_empty() and Inventory.has(tool) else 1
+	var drops: Dictionary = node.drops(power)
 	if drops.is_empty():
 		return
+	if not drops.keys().any(func(item: String) -> bool: return Inventory.room_for(item) > 0):
+		GameEvents.show_message("الحقيبة ممتلئة!")
+		return
+	node.gather(power)
 	stamina = maxf(0.0, stamina - Config.GATHER_DRAIN)
 	var gained: PackedStringArray = []
 	for item in drops:
-		if Inventory.add(item, int(drops[item])):
-			gained.append("+%d %s" % [int(drops[item]), Texts.item(item)])
+		var got := Inventory.add_up_to(item, int(drops[item]))
+		if got > 0:
+			gained.append("+%d %s" % [got, Texts.item(item)])
 	if not gained.is_empty():
 		GameEvents.show_message("   ".join(gained))

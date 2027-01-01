@@ -39,6 +39,7 @@ const LOOT := {
 }
 
 const LOOT_RESPAWN := 600.0  # seconds
+const BLOCKED_RETRY := 1.0  # a blocked spot is not checked again every frame
 const STRUCTURES := {
 	"Tent": preload("res://scenes/world/tent.tscn"),
 	"Bonfire": preload("res://scenes/world/bonfire.tscn"),
@@ -180,15 +181,42 @@ func remove_piece(piece: Node3D) -> void:
 		if other.entry["key"] in gone:
 			_drop_storage(other)
 			other.queue_free()
+	_settle()
 	if not gone.is_empty():
 		GameEvents.show_message("انهارت %d قطع كانت فوقها" % gone.size())
 
 
-## What a collapsing cupboard held goes back to the bag as far as it fits.
+## Boxes, fires and tents fall when the floor under them is gone.
+func _settle() -> void:
+	var gone: Array[RID] = []
+	for node in get_children():
+		if node is CollisionObject3D and node.is_queued_for_deletion():
+			gone.append(node.get_rid())
+			for leaf: CollisionObject3D in node.find_children("*", "CollisionObject3D", true, false):
+				gone.append(leaf.get_rid())
+	for node: Node3D in structures():
+		if node.get_meta("structure") == "Piece":
+			continue
+		var from := node.position + Vector3(0, 0.2, 0)
+		var query := PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 60.0, 5)
+		query.exclude = gone + [node.get_rid()]
+		var hit := get_world_3d().direct_space_state.intersect_ray(query)
+		if not hit.is_empty() and hit["position"].y < node.position.y - 0.05:
+			node.position.y = hit["position"].y
+
+
+## What a collapsing cupboard held goes back to the bag. What does not fit
+## there waits in a box on the spot.
 func _drop_storage(piece: Node) -> void:
-	if piece.storage:
-		for item in piece.storage.to_array():
-			Inventory.add(item["id"], item["count"])
+	if piece.storage == null:
+		return
+	var rest := []
+	for item in piece.storage.to_array():
+		var left: int = item["count"] - Inventory.add_up_to(item["id"], item["count"])
+		if left > 0:
+			rest.append({"id": item["id"], "count": left})
+	if not rest.is_empty():
+		add_structure("Box", piece.position, piece.rotation.y, rest)
 
 
 ## Why no foundation can stand in this cell ("" = free).
@@ -285,6 +313,8 @@ func _count_down(waiting: Dictionary, spots: Array[Dictionary], delta: float, pl
 		elif _is_free(spots[id]["pos"]):
 			waiting.erase(id)
 			place.call(id)
+		else:
+			waiting[id] = BLOCKED_RETRY
 
 
 ## Nothing grows into the player or into his house.

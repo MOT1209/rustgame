@@ -242,7 +242,7 @@ func _draw_head(side: Control, item: String, under := "") -> float:
 	if not under.is_empty():
 		UiKit.label(side, under, Rect2(16, y, wide, 28), _f(16), UiKit.SOFT)
 		y += 32.0
-	var about := UiKit.label(side, Texts.ABOUT.get(item, ""), Rect2(16, y, wide, 52), _f(14), UiKit.SOFT)
+	var about := UiKit.label(side, Texts.about(item), Rect2(16, y, wide, 52), _f(14), UiKit.SOFT)
 	about.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	about.add_theme_constant_override("line_spacing", -8)
 	return y + 56.0

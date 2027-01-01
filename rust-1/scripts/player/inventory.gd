@@ -61,6 +61,16 @@ func add(item: String, amount: int = 1) -> bool:
 	return true
 
 
+## Adds what fits and returns how much that was. Shows no message.
+func add_up_to(item: String, amount: int) -> int:
+	return _moved(_inv.add(resolve_id(item), amount))
+
+
+## How many more of this item fit.
+func room_for(item: String) -> int:
+	return _inv.room_for(resolve_id(item))
+
+
 func has(item: String, amount: int = 1) -> bool:
 	return _inv.has(resolve_id(item), amount)
 
