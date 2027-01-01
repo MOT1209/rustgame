@@ -72,15 +72,23 @@ func best_tool() -> String:
 	return TOOLS.get(definition(kind).get("requiredTool", ""), "")
 
 
-## One hit. `power` multiplies the yield (2 with the right tool).
-func gather(power: int = 1) -> Dictionary:
+## What one hit gives. `power` multiplies the yield (2 with the right tool).
+func drops(power: int = 1) -> Dictionary:
 	if hits_left <= 0:
 		return {}
-	hits_left -= 1
 	var def := definition(kind)
-	var drops := {def["resourceItemId"]: int(def["yieldPerHit"]) * power}
+	var out := {def["resourceItemId"]: int(def["yieldPerHit"]) * power}
 	if def.has("bonusResourceId"):
-		drops[def["bonusResourceId"]] = int(def["bonusYield"])
+		out[def["bonusResourceId"]] = int(def["bonusYield"])
+	return out
+
+
+## One hit.
+func gather(power: int = 1) -> Dictionary:
+	var out := drops(power)
+	if out.is_empty():
+		return out
+	hits_left -= 1
 	if hits_left <= 0:
 		_break_down()
 	else:
@@ -88,7 +96,7 @@ func gather(power: int = 1) -> Dictionary:
 		tween.tween_property(mesh_root, "rotation:z", 0.05, 0.05)
 		tween.tween_property(mesh_root, "rotation:z", -0.035, 0.08)
 		tween.tween_property(mesh_root, "rotation:z", 0.0, 0.10)
-	return drops
+	return out
 
 
 ## Trees fall over, everything else crumbles.

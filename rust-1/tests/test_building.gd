@@ -42,6 +42,24 @@ static func run_all() -> void:
 	T.ok(is_equal_approx(r.neighbour_base(Vector2i(1, 0)), 1.0), "the next foundation gets the same height")
 	T.ok(is_nan(r.neighbour_base(Vector2i(5, 5))), "far away the height is free")
 
+	# The builder only asks about the cells the player looks at.
+	var town := Rules.new()
+	for x in 6:
+		for z in 6:
+			_put(town, "foundation", Vector2i(x, z))
+			_put(town, "wall", Vector2i(x, z))
+	var asked := [0]
+	var near := func(cell: Vector2i, _level: int, _base: float) -> bool:
+		asked[0] += 1
+		return cell == Vector2i(3, 3)
+	var found := town.options("window", 0, near)
+	var expected := town.options("window").filter(func(e: Dictionary) -> bool: return e["cell"] == Vector2i(3, 3))
+	var keys := found.map(func(e: Dictionary) -> String: return e["key"])
+	T.ok(not expected.is_empty() and expected.all(func(e: Dictionary) -> bool: return e["key"] in keys),
+			"the near slots are all found")
+	T.ok(found.size() < 10, "the far ones are left out (%d)" % found.size())
+	T.ok(asked[0] <= 64 * 2, "every cell is asked about once (%d)" % asked[0])
+
 	T.eq(Rules.next_tier("Twig"), "Wood", "twig becomes wood")
 	T.eq(Rules.next_tier("Armored"), "", "armored is the end")
 	T.eq(Rules.tier_cost("Wood"), {"wood": 200}, "wood costs 200")

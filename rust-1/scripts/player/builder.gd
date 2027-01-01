@@ -4,6 +4,7 @@ extends Node3D
 
 const RANGE := 9.0
 const REACH := 5.0
+const AIM := 1.9  # how far a slot may be from the line of sight
 const DEMOLISH_WINDOW := 2.5
 
 ## Things from the bag (or paid with wood) that stand anywhere on the ground.
@@ -182,10 +183,18 @@ func _plan_piece() -> void:
 	var forward := -camera.global_basis.z
 	var side := (roundi(player.rotation.y / (PI * 0.5)) + _turn) % 4
 	side = (side + 4) % 4
-	var best := 1.9
-	for e in world.rules.options(selected, side):
+	var best := AIM
+	var lift := Vector3(0, 0.0 if selected == "floor" else 1.2, 0)
+	# A wall stands half a cell away from the middle of its cell.
+	var spare := BuildRules.CELL * 0.5
+	var near := func(cell: Vector2i, level: int, base: float) -> bool:
+		var middle := Vector3(cell.x * BuildRules.CELL, base + level * BuildRules.LEVEL, cell.y * BuildRules.CELL) + lift
+		var along := (middle - from).dot(forward)
+		return along > -spare and along < RANGE + 2.0 + spare \
+				and middle.distance_to(from + forward * along) < AIM + spare
+	for e in world.rules.options(selected, side, near):
 		var at := BuildRules.transform_of(e)
-		var middle := at.origin + Vector3(0, 1.2 if selected in BuildRules.WALLS or selected in ["stairs", "cupboard", "roof"] else 0.0, 0)
+		var middle := at.origin + lift
 		var along := (middle - from).dot(forward)
 		if along < 0.3 or along > RANGE + 2.0:
 			continue
@@ -278,24 +287,39 @@ func demolish() -> bool:
 	if node.get("storage") != null and not node.storage.items.is_empty():
 		GameEvents.show_message("أفرغه من الأغراض أولًا")
 		return false
+	var back := _refund(node)
+	for item in back:
+		if item != "wood" and Inventory.room_for(item) < back[item]:
+			GameEvents.show_message("الحقيبة ممتلئة!")
+			return false
 	if _demolish_wait <= 0.0:
 		_demolish_wait = DEMOLISH_WINDOW
 		GameEvents.show_message("اضغط %s مرة ثانية للهدم" % Controls.hint("demolish"))
 		return false
 	_demolish_wait = 0.0
 	player.swing("hammer")
+	for item in back:
+		Inventory.add_up_to(item, back[item])
+	if node.has_method("piece_id"):
+		world.remove_piece(node)
+	else:
+		node.queue_free()
+	return true
+
+
+## What taking this down gives back.
+func _refund(node: Node3D) -> Dictionary:
+	var back := {}
 	if node.has_method("piece_id"):
 		var cost: Dictionary = BuildRules.PIECES[node.piece_id()]["cost"]
 		for item in cost:
-			Inventory.add(item, cost[item] / 2)
+			back[item] = cost[item] / 2
 		if node.has_door:
-			Inventory.add("wooden_door")
-		world.remove_piece(node)
-	else:
-		for id in FREE:
-			if FREE[id]["kind"] == node.get_meta("structure"):
-				var cost: Dictionary = FREE[id]["cost"]
-				for item in cost:
-					Inventory.add(item, maxi(1, cost[item] / 2))
-		node.queue_free()
-	return true
+			back["wooden_door"] = 1
+		return back
+	for id in FREE:
+		if FREE[id]["kind"] == node.get_meta("structure"):
+			var cost: Dictionary = FREE[id]["cost"]
+			for item in cost:
+				back[item] = maxi(1, cost[item] / 2)
+	return back
