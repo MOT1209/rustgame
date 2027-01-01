@@ -148,7 +148,7 @@ static func name_of(event: InputEvent) -> String:
 	var code: Key = event.physical_keycode
 	# The letter printed on this keyboard (Y and Z are swapped on a German one).
 	var printed := OS.get_keycode_string(DisplayServer.keyboard_get_keycode_from_physical(code)) \
-			if DisplayServer.get_name() != "headless" else ""
+			if not DisplayServer.get_name() in ["headless", "web"] else ""
 	return printed if not printed.is_empty() else OS.get_keycode_string(code)
 
 

@@ -67,6 +67,10 @@ func _run() -> void:
 	_player = _world.get_node("Player")
 	_hud = _world.get_node("HUD")
 	_no_errors("the world opens")
+	var closest := INF
+	for node: Node3D in _world._live_nodes.values():
+		closest = minf(closest, node.global_position.distance_to(_player.global_position))
+	_check(closest > 6.0, "no tree stands where the game begins (%.1f m)" % closest)
 	_world.wildlife.enabled = false  # nothing bites while the rest is tested
 	_world.wildlife.clear()
 	_player.place_at(Vector3(0, _world.terrain.height_at(0, 0) + 0.2, 0))
