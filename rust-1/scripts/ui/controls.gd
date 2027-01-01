@@ -9,8 +9,8 @@ const FILE := "user://controls.cfg"
 ## action -> name, in the order of the settings screen. The first keys are in project.godot.
 const ACTIONS := {
 	"move_forward": "إلى الأمام", "move_back": "إلى الخلف", "move_right": "إلى اليمين", "move_left": "إلى اليسار",
-	"jump": "قفز", "sprint": "جري", "attack": "ضرب ووضع القطعة", "interact": "تفاعل: باب، صندوق", "toggle_camera": "تغيير الكاميرا",
-	"inventory": "الحقيبة", "craft_menu": "التصنيع", "build_open": "البناء", "turn_piece": "تدوير القطعة",
+	"jump": "قفز", "sprint": "جري", "attack": "ضرب واستخدام ووضع", "interact": "تفاعل وقطع البناء", "toggle_camera": "تغيير الكاميرا",
+	"inventory": "الحقيبة", "craft_menu": "التصنيع", "build_open": "مخطط البناء", "turn_piece": "تدوير القطعة",
 	"upgrade_build": "ترقية وإصلاح", "demolish": "هدم", "eat_food": "أكل", "drink_water": "شرب", "heal": "علاج",
 }
 const MOUSE := {MOUSE_BUTTON_LEFT: "الفأرة: الأيسر", MOUSE_BUTTON_RIGHT: "الفأرة: الأيمن", MOUSE_BUTTON_MIDDLE: "الفأرة: الأوسط",
@@ -26,10 +26,8 @@ const BUTTONS := {
 	"interact": {"name": "تفاعل", "from": Vector2(1, 1), "at": Vector2(-315, -118), "r": 54.0, "page": "play"},
 	"upgrade_build": {"name": "ترقية", "from": Vector2(1, 1), "at": Vector2(-205, -297), "r": 50.0, "page": "play"},
 	"demolish": {"name": "هدم", "from": Vector2(1, 1), "at": Vector2(-322, -246), "r": 48.0, "page": "play"},
-	"eat_food": {"name": "أكل", "from": Vector2(0.5, 1), "at": Vector2(100, -58), "r": 42.0, "page": "play"},
-	"drink_water": {"name": "شرب", "from": Vector2(0.5, 1), "at": Vector2(0, -58), "r": 42.0, "page": "play"},
-	"heal": {"name": "علاج", "from": Vector2(0.5, 1), "at": Vector2(-100, -58), "r": 42.0, "page": "play"},
-	"turn_piece": {"name": "تدوير", "from": Vector2(1, 1), "at": Vector2(-300, -190), "r": 50.0, "page": "build"},
+	"turn_piece": {"name": "تدوير", "from": Vector2(1, 1), "at": Vector2(-315, -118), "r": 50.0, "page": "build"},
+	"pieces": {"name": "القطع", "from": Vector2(1, 1), "at": Vector2(-328, -246), "r": 54.0, "page": "build"},
 	"build_exit": {"name": "خروج", "from": Vector2(1, 1), "at": Vector2(-205, -297), "r": 50.0, "page": "build"},
 	"pause": {"name": "قائمة", "from": Vector2(1, 0), "at": Vector2(-72, 54), "r": 40.0, "page": "both"},
 	"inventory": {"name": "حقيبة", "from": Vector2(1, 0), "at": Vector2(-166, 54), "r": 40.0, "page": "both"},

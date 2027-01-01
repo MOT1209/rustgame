@@ -23,7 +23,7 @@ var amount := 1
 var job: Dictionary = {}
 
 var _tab := "all"
-var _picked := ""
+var _picked := -1  # a slot of the bag
 var _box: Node3D
 var _root: Control
 var _shade: ColorRect
@@ -62,6 +62,8 @@ func _process(delta: float) -> void:
 	if mode == "storage" and (not is_instance_valid(_box) or _box.is_queued_for_deletion()
 			or _box.global_position.distance_to(world.player.global_position) > 7.0):
 		close()
+	if get_viewport().gui_is_dragging():
+		return  # the slot under the finger must stay
 	if _dirty and not mode.is_empty():
 		_draw()
 	_dirty = false
@@ -93,11 +95,11 @@ func _unhandled_input(event: InputEvent) -> void:
 func open(what: String) -> void:
 	mode = what
 	amount = 1
-	_picked = ""
+	_picked = -1
 	_shade.visible = true
+	world.player.input_locked = true
 	if world.player.builder.active:
 		world.player.builder.stop()
-	world.player.input_locked = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_draw()
 
@@ -111,6 +113,7 @@ func close() -> void:
 	_progress = null
 	world.player.input_locked = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	world.player.sync_hand(true)
 
 
 func _on_storage_opened(node: Node3D) -> void:
@@ -287,60 +290,59 @@ func _draw_recipe(frame: Control) -> void:
 	UiKit.button(side, Rect2(x - step * 2.0 - 46, top, step, step), UiKit.style(Color(1, 1, 1, 0.10), 10), _on_amount.bind(-1), "−", _f(20))
 
 
+## The slots behind the belt, and the belt itself below them.
 func _draw_bag(frame: Control) -> void:
-	var items := Inventory.list_items()
-	var columns := 5 if _big else 6
-	var wide := _size.x - _side_width - 46.0
-	var size := Vector2((wide + 8.0) / columns - 8.0, 138.0 if _big else 96.0)
-	var area := _cards_area(frame, "bag", ceili(Inventory.capacity / float(columns)) * (size.y + 8.0))
-	for i in Inventory.capacity:
-		var r := _slot(i, columns, wide, size, 8.0)
-		if i >= items.size():
-			UiKit.panel(area, r, UiKit.style(Color(1, 1, 1, 0.03), 12, Color(1, 1, 1, 0.05), 1))
-			continue
-		var id: String = items[i]["id"]
-		_item_card(area, r, id, items[i]["count"], id == _picked and mode == "bag", _on_bag_card.bind(id))
-
-
-func _item_card(parent: Node, r: Rect2, id: String, count: int, on: bool, action: Callable) -> void:
-	var card := _card(parent, r, on, action)
-	var picture := r.size.y - (42.0 if _big else 34.0)
-	UiKit.icon(card, ItemIcons.item(id), Rect2((r.size.x - picture) * 0.5, 2, picture, picture))
-	UiKit.label(card, Texts.item(id), Rect2(0, r.size.y - (36.0 if _big else 30.0), r.size.x, 26), _f(13))
-	UiKit.label(card, str(count), Rect2(8, 3, 60, 24), _f(15), Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, true, 5)
+	var bag := Inventory.bag()
+	var columns := 6
+	var from := Vector2(_side_width + 32.0, 74.0)
+	var rows := ceili((bag.max_slots - bag.belt) / float(columns))
+	var size := Vector2((_size.x - _side_width - 46.0 + 8.0) / columns - 8.0, minf((_size.y - 88.0 - 38.0 + 8.0) / (rows + 1) - 8.0, 106.0))
+	var step := size + Vector2(8, 8)
+	for i in range(bag.belt, bag.max_slots):
+		var k := i - bag.belt
+		SlotView.make(frame, Rect2(from + Vector2(k % columns, k / columns) * step, size), bag, i, i == _picked, self)
+	var y := from.y + rows * step.y
+	UiKit.label(frame, "الشريط السفلي", Rect2(from.x, y, _size.x - _side_width - 46.0, 34), _f(16), UiKit.ACCENT, HORIZONTAL_ALIGNMENT_CENTER, true)
+	for i in bag.belt:
+		SlotView.make(frame, Rect2(from + Vector2(i * step.x, y - from.y + 38.0), size), bag, i, i == _picked, self)
+	UiKit.button(frame, Rect2(from.x, 16, 110, 44), UiKit.style(Color(1, 1, 1, 0.10), 12), Inventory.sort_bag, "فرز", _f(17))
 
 
 func _draw_item(frame: Control) -> void:
 	var side := _side(frame)
 	var wide := _side_width - 32.0
-	if _picked.is_empty() or not Inventory.has(_picked):
-		UiKit.label(side, "اختر غرضًا من الحقيبة", Rect2(16, 230, wide, 40), _f(17), UiKit.SOFT)
+	var item := Inventory.bag().at(_picked)
+	if item.is_empty():
+		var help := "المس غرضًا لتراه\nواسحبه لتنقله" if _big else "انقر على غرض لتراه\nواسحبه لتنقله\nShift مع السحب: النصف فقط\nالزر الأيمن: نقل سريع"
+		UiKit.label(side, help, Rect2(16, 130, wide, 200), _f(17), UiKit.SOFT)
 		return
-	_draw_head(side, _picked, "العدد: %d" % Inventory.count(_picked))
+	var id: String = item["id"]
+	_draw_head(side, id, "العدد: %d" % item["count"])
+	var end := side.size.y
+	var half := (wide - 10.0) * 0.5
+	var plain := UiKit.style(Color(1, 1, 1, 0.12), 12)
+	UiKit.button(side, Rect2(16, end - 138, half, 52), plain, slot_quick.bind(Inventory.bag(), _picked),
+			"إلى الحقيبة" if _picked < Inventory.BELT else "إلى الشريط", _f(17))
+	UiKit.button(side, Rect2(26 + half, end - 138, half, 52), plain, _on_split, "قسّم النصف", _f(17)).disabled = item["count"] < 2
 	var text := ""
-	if world.player.Builder.FREE.has(_picked):
-		text = "ضعه في العالم"
-	elif _picked == "syringe" or not Items.get_food_def(_picked).is_empty():
+	if world.player.is_usable(id):
 		text = "استخدم"
+	elif world.player.Builder.FREE.has(id) or SlotInventory.is_handy(id):
+		text = "أمسكه بيدك"
 	if not text.is_empty():
-		UiKit.button(side, Rect2(_side_width * 0.5 - 110, side.size.y - 74, 220, 58), UiKit.style(UiKit.ACCENT, 14), use_picked, text, 23, UiKit.INK)
+		UiKit.button(side, Rect2(16, end - 74, wide, 58), UiKit.style(UiKit.ACCENT, 14), use_picked, text, 23, UiKit.INK)
 
 
 func _draw_storage(frame: Control) -> void:
 	var side := _side(frame)
 	side.mouse_filter = Control.MOUSE_FILTER_PASS
-	var items: Array = _box.storage.to_array()
 	var wide := _side_width - 20.0
-	var rows := ceili(_box.storage.max_slots / 3.0)
+	var store: SlotInventory = _box.storage
+	var rows := ceili(store.max_slots / 3.0)
 	var size := Vector2((wide + 8.0) / 3.0 - 8.0, minf(122.0 if _big else 96.0, (side.size.y - 106.0) / rows - 8.0))
-	for i in int(_box.storage.max_slots):
-		var r := _slot(i, 3, wide, size, 8.0)
-		r.position += Vector2(10, 12)
-		if i >= items.size():
-			UiKit.panel(side, r, UiKit.style(Color(1, 1, 1, 0.03), 12, Color(1, 1, 1, 0.05), 1))
-		else:
-			_item_card(side, r, items[i]["id"], items[i]["count"], false, take_out.bind(items[i]["id"]))
-	var note := "المس غرضًا لنقله" if _big else "انقر على غرض لنقله"
+	for i in store.max_slots:
+		SlotView.make(side, Rect2(Vector2(10, 12) + Vector2(i % 3, i / 3) * (size + Vector2(8, 8)), size), store, i, false, self)
+	var note := "المس غرضًا لنقله، أو اسحبه" if _big else "انقر على غرض لنقله، أو اسحبه"
 	if _box.has_method("piece_id"):
 		var need: Dictionary = world.upkeep_of(_box)
 		note = "تحمي حتى 25 مترًا حولها\nالصيانة كل يوم: %s" % ("مجانية" if need.is_empty() else Texts.cost(need))
@@ -365,34 +367,50 @@ func _on_amount(step: int) -> void:
 	_draw()
 
 
-func _on_bag_card(id: String) -> void:
+## From a SlotView. Beside an open box a click carries the stack over.
+func slot_clicked(inv: SlotInventory, slot: int) -> void:
 	if mode == "storage":
-		put_in(id)
+		slot_quick(inv, slot)
 	else:
-		_picked = id
+		_picked = slot if slot != _picked and not inv.at(slot).is_empty() else -1
 		_draw()
 
 
-func put_in(id: String) -> void:
-	if Inventory.move_to(_box.storage, id) == 0:
-		GameEvents.show_message("لا يوجد مكان في الداخل")
-	_draw()
+## To the other side: box and bag, or belt and bag.
+func slot_quick(inv: SlotInventory, slot: int) -> void:
+	if inv.at(slot).is_empty():
+		return
+	var bag := Inventory.bag()
+	var to := bag if mode != "storage" or inv != bag else _box.storage as SlotInventory
+	if Inventory.send_slot(inv, slot, to) == 0:
+		GameEvents.show_message("لا يوجد مكان هناك")
+	_picked = -1
+	_dirty = true
 
 
-func take_out(id: String) -> void:
-	if Inventory.move_from(_box.storage, id) == 0:
-		GameEvents.show_message("الحقيبة ممتلئة!")
-	_draw()
+func slot_dropped(from_inv: SlotInventory, from: int, to_inv: SlotInventory, to: int, half: bool) -> void:
+	var amount := maxi(1, int(from_inv.at(from).get("count", 0)) / 2) if half else 0
+	Inventory.move_slot(from_inv, from, to_inv, to, amount)
+	_picked = -1
+	_dirty = true
+
+
+func _on_split() -> void:
+	if Inventory.split_slot(_picked) == 0:
+		GameEvents.show_message("لا توجد خانة فارغة")
+	_dirty = true
 
 
 func use_picked() -> void:
-	var id := _picked
-	if world.player.Builder.FREE.has(id):
-		close()
-		world.player.builder.start(id, true)
+	var id: String = Inventory.bag().at(_picked).get("id", "")
+	if world.player.is_usable(id):
+		if not world.player._is_full(id):
+			world.player.use_item(id)
+		_dirty = true
 	else:
-		world.player.use_item(id)
-		_draw()
+		var slot := _picked
+		close()
+		world.player.equip(slot)
 
 
 # --- crafting takes time ---

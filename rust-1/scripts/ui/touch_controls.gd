@@ -5,7 +5,7 @@ extends CanvasLayer
 const LOOK := 0.0042  # radians for one pixel
 
 var buttons: Dictionary = {}
-## finger -> what it holds: a button id, "look" or "bar"
+## finger -> what it holds: a button id, "look" or "belt"
 var fingers: Dictionary = {}
 var _home := Vector2.ZERO
 var _running := false
@@ -85,28 +85,18 @@ func _show_what_fits(player: Node) -> void:
 				fits = fits and hammer and target != null and target.has_method("set_tier")
 			"demolish":
 				fits = fits and hammer and target != null
-			"eat_food":
-				_count(id, Inventory.count("cooked_meat") + Inventory.count("canned_food") + Inventory.count("berry"))
-			"drink_water":
-				_count(id, Inventory.count("water"))
-			"heal":
-				_count(id, Inventory.count("bandage") + Inventory.count("syringe"))
+			"pieces":
+				fits = fits and player.hand() == "building_plan"
 			"attack":
 				var held: Texture2D = null if building else ItemIcons.item(player.held_item())
-				if buttons[id].picture != held:
+				var verb := "ضع" if building else ("استخدم" if player.is_usable(player.hand()) else "ضرب")
+				if buttons[id].picture != held or buttons[id].caption != verb:
 					buttons[id].picture = held
-					buttons[id].caption = "ضع" if building else "ضرب"
+					buttons[id].caption = verb
 					buttons[id].queue_redraw()
 		if buttons[id].visible and not fits and id in fingers.values():
 			_release(fingers.find_key(id))
 		buttons[id].visible = fits
-
-
-func _count(id: String, n: int) -> void:
-	if buttons[id].count != n:
-		buttons[id].count = n
-		buttons[id].dim = n == 0
-		buttons[id].queue_redraw()
 
 
 # --- fingers ---
@@ -127,15 +117,21 @@ func _input(event: InputEvent) -> void:
 
 func _press(finger: int, at: Vector2) -> void:
 	_release(finger)
+	var builder: Node = world.player.builder
+	if builder.wheel.visible:
+		builder.wheel.touch(at)
+		builder.close_wheel()
+		fingers[finger] = "belt"
+		return
 	for id in buttons:
 		if id != "stick" and buttons[id].covers(at) and not id in fingers.values():
 			fingers[finger] = id
 			_button_down(id)
 			return
-	var piece: String = world.get_node("HUD").piece_at(at)
-	if not piece.is_empty():
-		fingers[finger] = "bar"
-		world.player.builder.select(piece)
+	var slot: int = world.get_node("HUD").belt_at(at)
+	if slot >= 0:
+		fingers[finger] = "belt"
+		world.player.press_slot(slot)
 	elif not "stick" in fingers.values() and _in_stick_zone(at):
 		fingers[finger] = "stick"
 		var r: float = buttons["stick"].radius
@@ -187,6 +183,9 @@ func _button_down(id: String) -> void:
 	if id == "sprint":
 		_run(not _running)
 		return
+	if id == "pieces":
+		world.player.builder.open_wheel()
+		return
 	buttons[id].down = true
 	buttons[id].queue_redraw()
 	if id == "attack" and Controls.vibrate:
@@ -195,7 +194,7 @@ func _button_down(id: String) -> void:
 
 
 func _button_up(id: String) -> void:
-	if id == "sprint":
+	if id in ["sprint", "pieces"]:
 		return
 	buttons[id].down = false
 	buttons[id].queue_redraw()

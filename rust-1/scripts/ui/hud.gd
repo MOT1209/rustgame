@@ -1,12 +1,11 @@
 extends CanvasLayer
-## The game screen: vital bars, materials, messages, build bar, upgrade panel.
+## The game screen: vital bars, materials, messages, belt, upgrade panel.
 ## Driven by GameEvents only.
 
 const TouchControls := preload("res://scripts/ui/touch_controls.gd")
 const Builder := preload("res://scripts/player/builder.gd")
 
 const COUNTED := ["wood", "stone", "iron", "cloth", "frag"]
-const CARD := 116.0
 
 var health_bar: ProgressBar
 var hunger_bar: ProgressBar
@@ -14,7 +13,7 @@ var thirst_bar: ProgressBar
 var stamina_bar: ProgressBar
 var temperature_bar: ProgressBar
 var message_label: Label
-var build_bar: Control
+var belt: Control
 var upgrade_panel: Control
 
 var _day: Label
@@ -25,7 +24,11 @@ var _chips: Control
 var _build_keys: Label
 var _hint: Panel
 var _hint_text: Label
-var _cards: Dictionary = {}
+var _slots: Control
+var _in_hand: Label
+var _chosen := 0
+var _building := false
+var _piece := ""
 var _tag: Control
 var _target: Node3D
 var _has_hammer := false
@@ -36,7 +39,7 @@ var _message_time := 0.0
 func _ready() -> void:
 	_build_bars()
 	_build_texts()
-	_build_build_bar()
+	_build_belt()
 	upgrade_panel = UiKit.anchor(self, 0.0, 0.5)
 	_tag = UiKit.anchor(self, 0.5, 0.5)
 	GameEvents.message_shown.connect(_on_message)
@@ -49,10 +52,13 @@ func _ready() -> void:
 	GameEvents.build_hint_changed.connect(_on_build_hint)
 	GameEvents.target_changed.connect(_on_target)
 	Inventory.changed.connect(_refresh_counts)
+	Inventory.changed.connect(_draw_belt)
+	GameEvents.belt_changed.connect(func(slot: int) -> void:
+		_chosen = slot
+		_draw_belt())
 	Controls.changed.connect(_fit_controls)
 	get_viewport().size_changed.connect(_fit_controls)
 	_refresh_counts()
-	_on_piece_selected("wall")
 	_fit_controls()
 
 
@@ -114,23 +120,38 @@ func _build_texts() -> void:
 	_hint.visible = false
 
 
-func _build_build_bar() -> void:
-	build_bar = UiKit.anchor(self, 0.5, 1.0)
-	build_bar.visible = false
-	var total := Builder.BAR.size() * CARD
-	UiKit.panel(build_bar, Rect2(-total * 0.5 - 10, -170, total + 20, 158), UiKit.style(UiKit.PANEL, 16, UiKit.LINE, 2))
-	for i in Builder.BAR.size():
-		var id: String = Builder.BAR[i]
-		var x := total * 0.5 - CARD * (i + 1) + 4  # from right to left
-		var card := UiKit.panel(build_bar, Rect2(x, -162, CARD - 8, 142), UiKit.style(Color(1, 1, 1, 0.06), 12))
-		UiKit.icon(card, ItemIcons.piece(id), Rect2(12, 2, 84, 84))
-		UiKit.label(card, Builder.name_of(id), Rect2(0, 84, CARD - 8, 26), 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
-		UiKit.label(card, Texts.cost(Builder.cost_of(id)), Rect2(0, 110, CARD - 8, 24), 13, Color(0.88, 0.74, 0.56))
-		UiKit.panel(card, Rect2(CARD - 32, 6, 20, 20), UiKit.style(Color(1, 1, 1, 0.16), 5))
-		UiKit.label(card, str(i + 1), Rect2(CARD - 32, 5, 20, 20), 12)
-		_cards[id] = card
-	_build_keys = UiKit.label(build_bar, "", Rect2(-220, -204, 440, 28), 14, Color.WHITE,
+## The belt at the bottom, with the name of what is in the hand above it.
+func _build_belt() -> void:
+	belt = UiKit.anchor(self, 0.5, 1.0)
+	_slots = UiKit.anchor(belt, 0.0, 0.0)
+	_in_hand = UiKit.label(belt, "", Rect2(-240, -136, 480, 30), 17, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true, 7)
+	_build_keys = UiKit.label(belt, "", Rect2(-320, -166, 640, 28), 15, Color.WHITE,
 			HORIZONTAL_ALIGNMENT_CENTER, false, 6)
+
+
+func _draw_belt() -> void:
+	UiKit.clear(_slots)
+	var side := 76.0 if Controls.touch else 82.0
+	for i in Inventory.BELT:
+		SlotView.make(_slots, Rect2((i - Inventory.BELT * 0.5) * (side + 8.0) + 4.0, -side - 14.0, side, side), Inventory.bag(), i, i == _chosen)
+	_draw_name()
+
+
+func _draw_name() -> void:
+	if _building and not _piece.is_empty():
+		_in_hand.text = "%s — %s" % [Builder.name_of(_piece), Texts.cost(Builder.cost_of(_piece))]
+	else:
+		var id: String = Inventory.bag().at(_chosen).get("id", "")
+		_in_hand.text = Texts.item(id) if not id.is_empty() else ""
+	_build_keys.visible = _building and not Controls.touch
+
+
+## The belt slot under a finger, or -1.
+func belt_at(point: Vector2) -> int:
+	for view: SlotView in _slots.get_children():
+		if view.get_global_rect().grow(4.0).has_point(point):
+			return view.slot
+	return -1
 
 
 # --- events ---
@@ -141,9 +162,8 @@ func _on_message(text: String) -> void:
 	_message_time = 3.0
 
 
-## The build bar needs the bottom edge: the vitals move up.
 func _on_build_mode(on: bool) -> void:
-	build_bar.visible = on
+	_building = on
 	_fit_controls()
 
 
@@ -151,44 +171,24 @@ func _on_build_mode(on: bool) -> void:
 ## Phone: the thumbs need the bottom, so the vitals move to the top.
 func _fit_controls() -> void:
 	var touch: bool = Controls.touch
-	var building := build_bar.visible
 	var area := TouchControls.area_of(self)
 	_vitals.anchor_top = 0.0 if touch else 1.0
 	_vitals.anchor_bottom = _vitals.anchor_top
 	_vitals.offset_left = area.position.x if touch else 0.0
 	_vitals.offset_right = _vitals.offset_left
-	_vitals.offset_top = 162.0 if touch else (-168.0 if building else 0.0)
+	_vitals.offset_top = 162.0 if touch else 0.0
 	_vitals.offset_bottom = _vitals.offset_top
 	_day.get_parent().offset_left = area.position.x + 250.0 if touch else 0.0
 	_chips.offset_top = 92.0 if touch else 0.0
-	_keys.visible = not building and not touch
-	_build_keys.visible = not touch
+	_keys.visible = not _building and not touch
 	upgrade_panel.visible = not touch
-	# Between the stick and the round buttons.
-	var wide := get_viewport().get_visible_rect().size.x
-	var fits := clampf((wide - 700.0) / (Builder.BAR.size() * CARD + 20.0), 0.45, 1.0) if touch else 1.0
-	build_bar.scale = Vector2(fits, fits)
-	for id in _cards:
-		var labels: Array = _cards[id].find_children("*", "Label", false, false)
-		labels[0].add_theme_font_size_override("font_size", 18 if touch else 14)
-		labels[1].add_theme_font_size_override("font_size", 17 if touch else 13)
-		labels[2].visible = not touch  # the number key
-		_cards[id].get_child(3).visible = not touch
 	var k := func(action: String) -> String: return Controls.key_name(action)
 	_keys.text = "%s تصنيع   %s حقيبة   %s بناء   %s تفاعل\n%s أكل   %s شرب   %s علاج   %s كاميرا   Esc قائمة" % [
 			k.call("craft_menu"), k.call("inventory"), k.call("build_open"), k.call("interact"),
 			k.call("eat_food"), k.call("drink_water"), k.call("heal"), k.call("toggle_camera")]
-	_build_keys.text = "%s تدوير      %s خروج من البناء" % [k.call("turn_piece"), k.call("build_open")]
+	_build_keys.text = "%s (استمر بالضغط): القطع      %s: تدوير      %s: إنهاء" % [k.call("interact"), k.call("turn_piece"), k.call("build_open")]
 	_drawn = ""
-
-
-## The piece on the build bar under a finger, or "".
-func piece_at(point: Vector2) -> String:
-	if build_bar.visible:
-		for id in _cards:
-			if _cards[id].get_global_rect().has_point(point):
-				return id
-	return ""
+	_draw_belt()
 
 
 func _on_vitals(thirst: float, stamina: float, temperature: float) -> void:
@@ -198,9 +198,8 @@ func _on_vitals(thirst: float, stamina: float, temperature: float) -> void:
 
 
 func _on_piece_selected(id: String) -> void:
-	for key in _cards:
-		_cards[key].add_theme_stylebox_override("panel", UiKit.style(Color(UiKit.ACCENT, 0.22), 12, UiKit.ACCENT, 3)
-				if key == id else UiKit.style(Color(1, 1, 1, 0.06), 12, Color(1, 1, 1, 0.06), 1))
+	_piece = id
+	_draw_name()
 
 
 func _on_build_hint(text: String, ok: bool) -> void:
