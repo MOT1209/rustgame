@@ -8,6 +8,8 @@ extends RefCounted
 ## check keeps the copies byte-identical).
 
 const ITEMS_PATH := "res://data/seed/items.json"
+## Items only this port has; the shared seed files stay the same everywhere.
+const OWN_PATH := "res://data/godot/items.json"
 const CONSUMABLES_PATH := "res://data/seed/consumables.json"
 
 static var _items: Dictionary = {}
@@ -35,11 +37,12 @@ static func _ensure_loaded() -> void:
 		return
 	_loaded = true
 
-	var items_data = _load_json(ITEMS_PATH, "items")
-	if items_data is Array:
-		for entry in items_data:
-			if entry is Dictionary:
-				_items[entry.get("id", "")] = entry
+	for path in [ITEMS_PATH, OWN_PATH]:
+		var items_data = _load_json(path, "items")
+		if items_data is Array:
+			for entry in items_data:
+				if entry is Dictionary:
+					_items[entry.get("id", "")] = entry
 
 	var consumables_data = _load_json(CONSUMABLES_PATH, "consumables")
 	if consumables_data is Array:

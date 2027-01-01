@@ -28,6 +28,14 @@ var _slots: Control
 var _in_hand: Label
 var _chosen := 0
 var _building := false
+var _hit_mark: Control
+var _mark_time := 0.0
+var _pain: TextureRect
+var _sack_tag: Label
+var _goal_tag: Label
+var _rad: Label
+var _goal: Control
+var _goal_text: Label
 var _piece := ""
 var _tag: Control
 var _target: Node3D
@@ -67,6 +75,10 @@ func _process(delta: float) -> void:
 		_message_time -= delta
 		message_label.modulate.a = clampf(_message_time * 2.0, 0.0, 1.0)
 	_draw_target()
+	_mark_time = maxf(0.0, _mark_time - delta)
+	_hit_mark.visible = _mark_time > 0.0
+	_pain.modulate.a = move_toward(_pain.modulate.a, 0.0, delta * 1.4)
+	_show_ways()
 
 
 # --- building the screen ---
@@ -101,6 +113,38 @@ func _bar(parent: Node, row: int, color: Color, caption: String) -> ProgressBar:
 func _build_texts() -> void:
 	var middle := UiKit.anchor(self, 0.5, 0.5)
 	UiKit.panel(middle, Rect2(-2, -2, 4, 4), UiKit.style(Color(1, 1, 1, 0.9), 2, Color(0, 0, 0, 0.5), 1))
+	_pain = TextureRect.new()
+	_pain.texture = _edges(Color(0.75, 0.05, 0.03))
+	_pain.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pain.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_pain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pain.modulate.a = 0.0
+	add_child(_pain)
+	move_child(_pain, 0)
+	GameEvents.player_hurt.connect(func(amount: float) -> void: _pain.modulate.a = clampf(0.35 + amount * 0.03, 0.0, 1.0))
+	var dark := ColorRect.new()
+	dark.color = Color(0.03, 0.02, 0.03)
+	dark.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dark.modulate.a = 0.0
+	add_child(dark)
+	GameEvents.player_died.connect(func() -> void:
+		dark.modulate.a = 1.0
+		create_tween().tween_property(dark, "modulate:a", 0.0, 1.6).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD))
+	_hit_mark = Control.new()
+	middle.add_child(_hit_mark)
+	_hit_mark.draw.connect(func() -> void:
+		for turn in 4:
+			var way := Vector2.from_angle(PI * 0.25 + turn * PI * 0.5)
+			_hit_mark.draw_line(way * 7.0, way * 15.0, _hit_mark.get_meta("color", Color.WHITE), 3.0, true))
+	GameEvents.hit_landed.connect(func(killed: bool) -> void:
+		_hit_mark.set_meta("color", UiKit.BAD if killed else Color.WHITE)
+		_hit_mark.queue_redraw()
+		_mark_time = 0.25)
+	_rad = UiKit.label(middle, "", Rect2(-150, 150, 300, 30), 18, Color(0.72, 0.95, 0.35), HORIZONTAL_ALIGNMENT_CENTER, true, 7)
+	GameEvents.radiation_changed.connect(func(amount: float) -> void: _rad.text = "إشعاع %d%%" % int(amount) if amount >= 1.0 else "")
+	_goal_tag = UiKit.label(self, "", Rect2(0, 0, 200, 30), 16, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true, 7)
+	_sack_tag = UiKit.label(self, "", Rect2(0, 0, 160, 30), 16, UiKit.ACCENT, HORIZONTAL_ALIGNMENT_CENTER, true, 7)
 	_prompt = UiKit.label(middle, "", Rect2(-200, 26, 400, 30), 17, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true, 7)
 	message_label = UiKit.label(middle, "", Rect2(-420, 112, 840, 36), 20, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true, 8)
 	message_label.modulate.a = 0.0
@@ -108,6 +152,9 @@ func _build_texts() -> void:
 	var left := UiKit.anchor(self, 0.0, 0.0)
 	UiKit.panel(left, Rect2(16, 12, 96, 30), UiKit.style(Color(UiKit.INK, 0.72), 15))
 	_day = UiKit.label(left, "اليوم 1", Rect2(16, 12, 96, 30), 16, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+	_goal = UiKit.anchor(self, 0.0, 0.0)
+	UiKit.panel(_goal, Rect2(16, 50, 330, 34), UiKit.style(Color(UiKit.INK, 0.60), 12))
+	_goal_text = UiKit.label(_goal, "", Rect2(24, 50, 314, 34), 14, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
 	_chips = UiKit.anchor(self, 1.0, 0.0)
 
 	var corner := UiKit.anchor(self, 1.0, 1.0)
@@ -143,7 +190,50 @@ func _draw_name() -> void:
 	else:
 		var id: String = Inventory.bag().at(_chosen).get("id", "")
 		_in_hand.text = Texts.item(id) if not id.is_empty() else ""
+		var shot: String = {"bow": "arrow", "pistol": "ammo"}.get(id, "")
+		if not shot.is_empty():
+			_in_hand.text += " — %d %s" % [Inventory.count(shot), Texts.item(shot)]
 	_build_keys.visible = _building and not Controls.touch
+
+
+## Transparent in the middle, coloured at the edges of the screen.
+static func _edges(color: Color) -> Texture2D:
+	var shape := Gradient.new()
+	shape.offsets = [0.0, 0.62, 1.0]
+	shape.colors = [Color(color, 0.0), Color(color, 0.0), Color(color, 0.85)]
+	var out := GradientTexture2D.new()
+	out.gradient = shape
+	out.fill = GradientTexture2D.FILL_RADIAL
+	out.fill_from = Vector2(0.5, 0.5)
+	out.fill_to = Vector2(1.05, 0.5)
+	return out
+
+
+## The way back to what was lost, and to the place of the next goal.
+func _show_ways() -> void:
+	var world := get_parent()
+	var sack: Variant = world.get("sack")
+	_point(_sack_tag, sack.global_position if is_instance_valid(sack) else Vector3.INF, "حقيبتك")
+	var quests: Node = world.get("quests")
+	var goal: Vector3 = quests.target() if quests else Vector3.INF
+	_point(_goal_tag, goal, "الهدف", 25.0)
+	var text: String = quests.text() if quests else ""
+	_goal.visible = not text.is_empty() and not _building
+	_goal_text.text = text
+
+
+func _point(tag: Label, at: Vector3, text: String, hide_within := 0.0) -> void:
+	var camera := get_viewport().get_camera_3d()
+	tag.visible = at.is_finite() and camera != null and camera.global_position.distance_to(at) > hide_within
+	if not tag.visible:
+		return
+	at += Vector3(0, 1.1, 0)
+	var screen := get_viewport().get_visible_rect().size
+	var spot := Vector2(screen.x * (0.9 if camera.to_local(at).x > 0.0 else 0.1), screen.y * 0.5)  # behind the player
+	if camera.to_local(at).z < -0.2:
+		spot = camera.unproject_position(at)
+	tag.text = "%s — %d م" % [text, int(camera.global_position.distance_to(at))]
+	tag.position = (spot - Vector2(tag.size.x * 0.5, 15)).clamp(Vector2(10, 100), screen - Vector2(tag.size.x + 10, 230))
 
 
 ## The belt slot under a finger, or -1.
@@ -179,6 +269,7 @@ func _fit_controls() -> void:
 	_vitals.offset_top = 162.0 if touch else 0.0
 	_vitals.offset_bottom = _vitals.offset_top
 	_day.get_parent().offset_left = area.position.x + 250.0 if touch else 0.0
+	_goal.offset_left = _day.get_parent().offset_left
 	_chips.offset_top = 92.0 if touch else 0.0
 	_keys.visible = not _building and not touch
 	upgrade_panel.visible = not touch
@@ -243,8 +334,9 @@ func _draw_target() -> void:
 	UiKit.clear(upgrade_panel)
 	if piece == null:
 		return
-	UiKit.panel(_tag, Rect2(-115, -150, 230, 60), UiKit.style(Color(UiKit.INK, 0.80), 12))
-	UiKit.label(_tag, piece.title(), Rect2(-115, -148, 230, 32), 17, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
+	UiKit.panel(_tag, Rect2(-150, -150, 300, 60), UiKit.style(Color(UiKit.INK, 0.80), 12))
+	var firm := roundi(get_parent().rules.stability(piece.entry["key"]) * 100)
+	UiKit.label(_tag, "%s — ثبات %d%%" % [piece.title(), firm] if _has_hammer else piece.title(), Rect2(-150, -148, 300, 32), 16, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, true)
 	UiKit.panel(_tag, Rect2(-95, -112, 190, 12), UiKit.style(Color(1, 1, 1, 0.15), 6))
 	UiKit.panel(_tag, Rect2(-95, -112, 190 * clampf(piece.health / piece.max_health, 0.04, 1.0), 12), UiKit.style(Color(0.40, 0.80, 0.42), 6))
 	if _has_hammer:

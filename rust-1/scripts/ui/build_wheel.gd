@@ -3,8 +3,8 @@ extends CanvasLayer
 ## The round menu of the building pieces. Computer: hold the interact button,
 ## move the mouse, let go. Phone: open it with a button and touch a piece.
 
-const OUTER := 222.0
-const INNER := 84.0
+const OUTER := 232.0
+const INNER := 104.0
 const LIFT := 36.0  # above the middle, so the belt stays readable
 const DEAD := 42.0  # around the middle nothing is chosen
 
@@ -68,9 +68,9 @@ func _paint() -> void:
 		for k in 13:
 			shape.append(Vector2.from_angle(middle + step * (0.5 - k / 12.0) * 0.965) * INNER)
 		_face.draw_colored_polygon(shape, Color(UiKit.ACCENT, 0.88) if on else Color(UiKit.INK, 0.80))
-		var at := Vector2.from_angle(middle) * 157.0
-		_face.draw_texture_rect(ItemIcons.piece(ids[i]), Rect2(at - Vector2(36, 46), Vector2(72, 72)), false)
-		_text(_name_of(ids[i]), at + Vector2(0, 42), 15, UiKit.INK if on else Color.WHITE)
+		var at := Vector2.from_angle(middle) * 171.0
+		var big := 70.0 if on else 58.0
+		_face.draw_texture_rect(ItemIcons.piece(ids[i]), Rect2(at - Vector2(big, big) * 0.5, Vector2(big, big)), false)
 	_face.draw_circle(Vector2.ZERO, INNER - 7.0, Color(UiKit.INK, 0.90))
 	if chosen >= 0:
 		_text(_name_of(piece()), Vector2(0, -4), 20, Color.WHITE)

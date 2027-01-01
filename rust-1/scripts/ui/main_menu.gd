@@ -3,6 +3,7 @@ extends Control
 
 const WORLD_SCENE := "res://scenes/world/world.tscn"
 const ControlsMenu := preload("res://scripts/ui/controls_menu.gd")
+const LookMenu := preload("res://scripts/ui/look_menu.gd")
 const World := preload("res://scripts/world/world.gd")
 
 ## Tests point this at their own file.
@@ -18,6 +19,7 @@ var _sure := false
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Sfx.loop("music", 0.5, "Music")
 	var save := SaveSystem.read(save_key)
 	_has_save = not save.is_empty()
 	continue_button.visible = _has_save
@@ -62,6 +64,13 @@ func _on_start_pressed() -> void:
 		start_button.text = "هل تبدأ من جديد فعلًا؟"
 		status.text = "سيُحذف حفظك الحالي."
 		return
+	var menu := LookMenu.new()
+	menu.chosen.connect(_begin)
+	add_child(menu)
+
+
+func _begin(look: Dictionary) -> void:
 	SaveSystem.erase(save_key)
 	World.continue_saved = false
+	World.new_look = look
 	get_tree().change_scene_to_file(WORLD_SCENE)

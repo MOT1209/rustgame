@@ -26,6 +26,11 @@ const ITEM_ALIASES := {
 }
 
 var capacity := BASE_CAPACITY
+## Recipes learned at the research table: id -> true.
+var learned: Dictionary = {}
+
+## What the player wears.
+var wear := ClothingRules.Wear.new()
 
 var _inv: SlotInventory
 
@@ -139,6 +144,86 @@ func split_slot(from: int) -> int:
 	return _moved(_inv.split(from))
 
 
+## One hit with the tool in this slot. True when it just broke.
+func wear_out(slot: int) -> bool:
+	var item := _inv.at(slot)
+	if item.is_empty() or not ToolRules.HITS.has(item["id"]):
+		return false
+	item["wear"] = int(item.get("wear", 0)) + 1
+	var broken := ToolRules.condition(item) <= 0.0
+	if broken:
+		_inv.take(slot, 1)
+		Sfx.play("break")
+		GameEvents.show_message("انكسر: %s" % Texts.item(item["id"]))
+	_moved(1)
+	return broken
+
+
+func repair_cost(slot: int) -> Dictionary:
+	var item := _inv.at(slot)
+	for recipe in Crafting.all_recipes().values():
+		if recipe["result"]["itemId"] == item.get("id", ""):
+			return ToolRules.repair_cost(item, Crafting.ingredients_of(recipe))
+	return {}
+
+
+func repair(slot: int) -> bool:
+	var cost := repair_cost(slot)
+	for id in cost:
+		if not has(id, cost[id]):
+			return false
+	for id in cost:
+		_inv.consume(id, cost[id])
+	_inv.at(slot).erase("wear")
+	_moved(1)
+	return true
+
+
+func knows(recipe: String) -> bool:
+	return Crafting.learn_cost(recipe) == 0 or learned.has(recipe)
+
+
+func learn(recipe: String) -> bool:
+	if knows(recipe) or not _inv.consume("scrap", Crafting.learn_cost(recipe)):
+		return false
+	learned[recipe] = true
+	_moved(1)
+	return true
+
+
+## Puts one thing back as it was (a thrown spear keeps its wear).
+func add_worn(id: String, wear: int) -> bool:
+	if not add(id, 1):
+		return false
+	if wear > 0:
+		for item in _inv._stacks(id):
+			if item.get("wear", 0) == 0:
+				item["wear"] = wear
+				break
+	return true
+
+
+## Everything the player carries, for the sack. The bag is empty afterwards.
+func take_all() -> Array:
+	var all := _inv.to_array()
+	for item in wear.to_array():
+		all.append({"id": item["id"], "count": 1})
+	_inv.items.clear()
+	wear.items.clear()
+	_moved(1)
+	return all
+
+
+## Puts on a garment from the bag; what was worn there comes back.
+func put_on(slot: int) -> bool:
+	var to := ClothingRules.slot_of(_inv.at(slot).get("id", ""))
+	return to >= 0 and move_slot(_inv, slot, wear, to) > 0
+
+
+func protection() -> Dictionary:
+	return ClothingRules.protection(wear.ids())
+
+
 func sort_bag() -> void:
 	_inv.sort()
 	_moved(1)
@@ -152,7 +237,9 @@ func _moved(amount: int) -> int:
 
 
 ## Fills the bag from a saved game.
-func restore(items: Array, backpack: bool) -> void:
+func restore(items: Array, backpack: bool, worn := []) -> void:
+	wear = ClothingRules.Wear.new()
+	wear.load_array(worn)
 	capacity = BACKPACK_CAPACITY if backpack else BASE_CAPACITY
 	_inv = SlotInventory.new(capacity, Items.registry(), BELT)
 	_inv.load_array(items)
@@ -161,6 +248,8 @@ func restore(items: Array, backpack: bool) -> void:
 
 
 func reset() -> void:
+	learned = {}
+	wear = ClothingRules.Wear.new()
 	capacity = BASE_CAPACITY
 	_inv = SlotInventory.new(capacity, Items.registry(), BELT)
 	changed.emit()

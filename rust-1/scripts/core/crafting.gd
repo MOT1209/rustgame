@@ -10,7 +10,11 @@ extends RefCounted
 
 const RECIPES_PATH := "res://data/seed/recipes.json"
 
+## Recipes only this port has, and what the shared ones need here.
+const OWN_PATH := "res://data/godot/recipes.json"
+
 static var _recipes: Dictionary = {}
+static var _rules: Dictionary = {}
 static var _loaded := false
 
 
@@ -32,6 +36,24 @@ static func _ensure_loaded() -> void:
 		for entry in data:
 			if entry is Dictionary:
 				_recipes[entry.get("id", "")] = entry
+	var own = JSON.parse_string(FileAccess.get_file_as_string(OWN_PATH))
+	if own is Dictionary:
+		_rules = own["rules"]
+		for entry in own["recipes"]:
+			_recipes[entry["id"]] = entry
+			_rules[entry["id"]] = entry
+
+
+## The workbench a recipe needs: 0 = none, 1, 2.
+static func bench_of(id: String) -> int:
+	_ensure_loaded()
+	return int(_rules.get(id, {}).get("bench", 0))
+
+
+## The scrap it costs to learn a recipe at the research table. 0 = known.
+static func learn_cost(id: String) -> int:
+	_ensure_loaded()
+	return int(_rules.get(id, {}).get("learn", 0))
 
 
 static func all_recipes() -> Dictionary:

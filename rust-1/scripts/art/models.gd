@@ -180,14 +180,20 @@ static func hatchet() -> ArrayMesh:
 		return b.build())
 
 
-static func forearm() -> ArrayMesh:
-	return _cached("forearm", func() -> ArrayMesh:
+## The arm seen in first person, with the sleeve and the glove that are worn.
+static func forearm(skin := SKIN, sleeve := Color.TRANSPARENT, glove := Color.TRANSPARENT) -> ArrayMesh:
+	return _cached("forearm%s%s%s" % [skin.to_html(), sleeve.to_html(), glove.to_html()], func() -> ArrayMesh:
+		var palm := glove if glove.a > 0.0 else skin
 		var b := MeshBuilder.new()
-		b.blob(Vector3(0, -0.02, 0.30), Vector3(0.062, 0.066, 0.30), SKIN, 0.0, 0, 2)
-		b.blob(Vector3(0, 0, 0), Vector3(0.060, 0.070, 0.066), SKIN.lightened(0.04), 0.0, 0, 2)
+		b.blob(Vector3(0, -0.02, 0.30), Vector3(0.062, 0.066, 0.30), skin, 0.0, 0, 2)
+		b.blob(Vector3(0, 0, 0), Vector3(0.060, 0.070, 0.066), palm.lightened(0.04), 0.0, 0, 2)
 		for i in 4:
-			b.blob(Vector3(-0.045, 0.045 - i * 0.030, -0.030), Vector3(0.034, 0.018, 0.030), SKIN.lightened(0.07), 0.0, 0, 1)
-		b.cone(Vector3(0, -0.01, 0.16), 0.074, 0.070, 0.08, 10, Color(0.47, 0.30, 0.18), Basis(Vector3.RIGHT, PI * 0.5))
+			b.blob(Vector3(-0.045, 0.045 - i * 0.030, -0.030), Vector3(0.034, 0.018, 0.030), palm.lightened(0.07), 0.0, 0, 1)
+		if sleeve.a > 0.0:
+			b.cone(Vector3(0, -0.01, 0.13), 0.080, 0.100, 0.60, 12, sleeve, Basis(Vector3.RIGHT, PI * 0.5))
+			b.cone(Vector3(0, -0.01, 0.12), 0.086, 0.086, 0.06, 12, sleeve.darkened(0.2), Basis(Vector3.RIGHT, PI * 0.5))
+		else:
+			b.cone(Vector3(0, -0.01, 0.16), 0.074, 0.070, 0.08, 10, Color(0.47, 0.30, 0.18), Basis(Vector3.RIGHT, PI * 0.5))
 		return b.build(true))
 
 

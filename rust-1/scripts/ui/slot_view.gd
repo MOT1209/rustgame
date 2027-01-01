@@ -30,7 +30,7 @@ static func make(parent: Node, r: Rect2, of: SlotInventory, number: int, marked 
 	if not item.is_empty():
 		v._show_item(item)
 	if number < of.belt:
-		UiKit.label(v, str(number + 1), Rect2(6, 1, 20, 22), 13, UiKit.SOFT, HORIZONTAL_ALIGNMENT_LEFT, true, 4)
+		UiKit.label(v, str(number + 1), Rect2(12, 1, 20, 22), 13, UiKit.SOFT, HORIZONTAL_ALIGNMENT_LEFT, true, 4)
 	return v
 
 
@@ -41,6 +41,11 @@ func _show_item(item: Dictionary) -> void:
 	UiKit.icon(self, ItemIcons.item(item["id"]), Rect2(Vector2(size.x - side, size.y - under - side) * 0.5, Vector2(side, side)))
 	if named:
 		UiKit.label(self, Texts.item(item["id"]), Rect2(0, size.y - 25, size.x, 22), 13)
+	if ToolRules.HITS.has(item["id"]):
+		var good := ToolRules.condition(item)
+		var tall := size.y - 12.0
+		UiKit.panel(self, Rect2(4, 6, 5, tall), UiKit.style(Color(0, 0, 0, 0.55), 2))
+		UiKit.panel(self, Rect2(4, 6 + tall * (1.0 - good), 5, maxf(tall * good, 2.0)), UiKit.style(UiKit.GOOD if good > 0.35 else UiKit.BAD, 2))
 	if item["count"] > 1:
 		UiKit.label(self, str(item["count"]), Rect2(0, size.y - 25 - under, size.x - 7, 23), 15, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true, 6) \
 				.text_direction = Control.TEXT_DIRECTION_LTR

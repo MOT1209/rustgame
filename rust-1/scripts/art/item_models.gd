@@ -15,6 +15,9 @@ const WOOD := BuildingModels.WOOD
 const DARK := BuildingModels.DARK
 const GOLD := BuildingModels.GOLD
 
+const More := preload("res://scripts/art/more_items.gd")
+const Stations := preload("res://scripts/art/station_models.gd")
+
 static var _cache: Dictionary = {}
 
 
@@ -30,6 +33,8 @@ static func node(id: String) -> Node3D:
 			return GameModels.show(GameModels.rock(2, Color(0.80, 0.48, 0.30)), 0.03)
 		"sulfur":
 			return GameModels.show(GameModels.rock(3, Color(0.95, 0.85, 0.30)), 0.03)
+	if Stations.SHOWN.has(id):
+		return Stations.node(id)
 	if not _cache.has(id):
 		var b := MeshBuilder.new()
 		_build(b, id)
@@ -116,6 +121,8 @@ static func _build(b: MeshBuilder, id: String) -> void:
 			b.cone(Vector3(0, -0.4, 0), 0.07, 0.07, 0.8, 9, STEEL)
 			for y in [-0.42, 0.34]:
 				b.cone(Vector3(0, y, 0), 0.10, 0.10, 0.10, 9, STEEL.darkened(0.2))
+		_ when More.build(b, id):
+			pass
 		_:
 			# Scrap, gears and anything new: a little heap of metal.
 			for i in 6:

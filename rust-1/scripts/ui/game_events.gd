@@ -9,6 +9,15 @@ signal day_changed(day: int)
 signal build_hint_changed(text: String, ok: bool)
 signal target_changed(node: Node3D, has_hammer: bool)
 signal storage_opened(node: Node3D)
+## A furnace or another box changed by itself.
+signal storage_changed(node: Node3D)
+signal crafting_opened
+## The player hit something alive.
+signal hit_landed(killed: bool)
+signal player_died
+signal radiation_changed(amount: float)
+## Something hit the player.
+signal player_hurt(amount: float)
 signal build_mode_changed(active: bool)
 signal build_tier_changed(tier: String)
 signal inventory_changed
@@ -29,6 +38,24 @@ func notify_target(node: Node3D, has_hammer: bool) -> void:
 
 func open_storage(node: Node3D) -> void:
 	storage_opened.emit(node)
+
+func notify_storage(node: Node3D) -> void:
+	storage_changed.emit(node)
+
+func notify_hit(killed: bool) -> void:
+	hit_landed.emit(killed)
+
+func notify_radiation(amount: float) -> void:
+	radiation_changed.emit(amount)
+
+func notify_death() -> void:
+	player_died.emit()
+
+func notify_hurt(amount: float) -> void:
+	player_hurt.emit(amount)
+
+func open_crafting() -> void:
+	crafting_opened.emit()
 
 func notify_belt(slot: int) -> void:
 	belt_changed.emit(slot)

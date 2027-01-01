@@ -19,6 +19,7 @@ const MODEL_SIZE := 0.55  # the longest side, in metres
 
 @export var item_id := "food"
 @export var amount := 1
+var wear := 0
 
 var _base_y := 0.0
 var _time := 0.0
@@ -35,6 +36,10 @@ func _ready() -> void:
 			var model: Node3D = packed.instantiate()
 			_model_holder.add_child(model)
 			_fit(model)
+	else:
+		var made := ItemModels.node(item_id)
+		_model_holder.add_child(made)
+		_fit(made)
 
 ## The pack models come in very different scales; bring them to one size.
 func _fit(model: Node3D) -> void:
@@ -65,6 +70,7 @@ func _try_collect() -> void:
 		Inventory.grant_backpack()
 		queue_free()
 		return
-	if Inventory.add(item_id, amount):
+	if Inventory.add(item_id, amount) if wear == 0 else Inventory.add_worn(item_id, wear):
+		Sfx.play("pickup")
 		GameEvents.show_message("أخذت: %s" % Texts.item(Inventory.resolve_id(item_id)))
 		queue_free()
