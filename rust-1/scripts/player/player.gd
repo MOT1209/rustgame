@@ -14,6 +14,7 @@ const HIT_COOLDOWN := 0.45
 const EYE_HEIGHT := 1.66
 const THIRD_PERSON_OFFSET := Vector3(0.65, 0.35, 3.8)
 const SWIM_DEPTH := 1.15  # the feet hang this far below the sea level (y = 0)
+const LAB_DOSE := 3.0  # radiation per second, on top of the common rule
 const MAP_RADIUS := 168.0
 const WORLD_FLOOR := -50.0  # below this the player has left the map
 
@@ -81,6 +82,7 @@ var _sprint_locked := false  # exhausted: release Shift before sprinting again
 var _is_night := false
 var _was_freezing := false
 var _torch_light: OmniLight3D
+var _geiger := 0.0
 
 func _ready() -> void:
 	add_to_group("player")
@@ -131,6 +133,12 @@ func _show_clothes() -> void:
 	visual.show_shield(not Inventory.worn["shield"].is_empty())
 	_hands.show_shield(not Inventory.worn["shield"].is_empty())
 
+## Who the player chose to be (see Looks).
+func set_look(look: Dictionary) -> void:
+	visual.set_look(look)
+	_hands.show_skin(Looks.SKINS[look["skin"]])
+	_show_clothes()
+
 ## The camera jumps a little when something hits.
 func shake(strength: float) -> void:
 	_shake = maxf(_shake, strength)
@@ -149,6 +157,10 @@ func choose(slot: int) -> void:
 ## A number key or a touch: the same slot again puts the item away.
 func press_slot(slot: int) -> void:
 	choose(-1 if slot == belt_slot else slot)
+
+## Goes through the belt; after the last slot comes the empty hand.
+func _next_slot(step: int) -> void:
+	choose(posmod(belt_slot + 1 + step, Inventory.BELT + 1) - 1)
 
 ## What is in the hand decides: the plan builds, a campfire can be placed.
 func sync_hand(force := false) -> void:
@@ -221,7 +233,7 @@ func _is_full(id: String) -> bool:
 	GameEvents.show_message("لست عطشان" if id == "water" else "لست جائعًا")
 	return true
 
-## Shows an item in the hand; "" is the stone everybody starts with.
+## Shows an item in the hand; "" is the empty hand.
 func hold(item: String) -> void:
 	_hands.hold(item)
 	visual.show_tool(item)
@@ -273,10 +285,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		if event.pressed:
-			choose(posmod(belt_slot + (1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1), Inventory.BELT))
+			_next_slot(1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1)
 		return
 	if event is InputEventJoypadButton and event.pressed and event.button_index in [JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER]:
-		choose(posmod(belt_slot + (1 if event.button_index == JOY_BUTTON_RIGHT_SHOULDER else -1), Inventory.BELT))
+		_next_slot(1 if event.button_index == JOY_BUTTON_RIGHT_SHOULDER else -1)
 		return
 	for i in Inventory.BELT:
 		if event.is_action_pressed("belt_%d" % (i + 1)):
@@ -378,18 +390,35 @@ func _is_near_fire() -> bool:
 			return true
 	return false
 
+## Inside the laboratory without the suit that keeps it out. Ticks like a counter.
+func _in_radiation() -> bool:
+	if not get_parent().is_radioactive(global_position) or Clothing.suit(Inventory.worn["body"]).get("sealed", false):
+		_geiger = 0.0
+		return false
+	if _geiger <= 0.0:
+		if radiation < 2.0:
+			GameEvents.show_message(tr("إشعاع! اخرج أو البس البدلة الواقية"))
+		Sound.play("geiger")
+		_geiger = 0.5
+	_geiger -= get_process_delta_time()
+	return true
+
 func _tick_survival(delta: float) -> void:
 	# The verified tick (js/player/survival.ts): hunger, thirst, temperature,
 	# radiation, starvation/dehydration damage and natural regen.
 	var stats := _stats()
 	var weather: Weather = get_parent().weather
+	var poisoned := _in_radiation()
 	var result := Survival.tick(stats, delta, {
 		"sprinting": _is_sprinting,
 		"near_fire": _is_near_fire(),
 		"is_night": _is_night or weather.in_snow(global_position),
 		"is_raining": weather.wets(self),
 		"in_water": is_swimming(),
+		"in_radiation": poisoned,
 	})
+	if poisoned:
+		stats["radiation"] = minf(Config.MAX_RADIATION, stats["radiation"] + LAB_DOSE * delta)
 
 	# The stamina rules come from the same port (js/player/stamina.ts).
 	Stamina.update(stats, delta, {
@@ -708,6 +737,7 @@ func _gather_from(node: Object) -> void:
 		GameEvents.show_message("الحقيبة ممتلئة!")
 		return
 	node.gather(power)
+	Inventory.use_up(belt_slot)
 	Sound.play("mine" if node.tool_group() == "Pickaxe" else "chop")
 	if node.hits_left <= 0:
 		Sound.play("tree" if node.tool_group() == "Axe" else "break")

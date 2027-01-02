@@ -4,16 +4,25 @@ extends RefCounted
 ## Joints: torso, head, arm0/arm1 (left, right), leg0/leg1.
 
 
-static func make(id: String) -> Node3D:
+## who: the skin and hair of a certain person in these clothes (see Looks).
+static func make(id: String, who := {}) -> Node3D:
+	var d := _dressed(id)
+	d.merge(who, true)
+	return human(d)
+
+
+static func _dressed(id: String) -> Dictionary:
 	match id:
-		"cloth": return human({"skin": Color(0.80, 0.56, 0.40), "hair": Color(0.24, 0.15, 0.10), "beard": true, "top": Color(0.80, 0.74, 0.60), "pants": Color(0.47, 0.38, 0.28), "boots": Color(0.36, 0.25, 0.17), "rope": true})
-		"leather": return human({"skin": Color(0.66, 0.44, 0.30), "hair": Color(0.13, 0.09, 0.08), "long": true, "slim": true, "top": Color(0.55, 0.34, 0.20), "pants": Color(0.33, 0.36, 0.28), "boots": Color(0.27, 0.19, 0.14), "fur": Color(0.84, 0.78, 0.68), "strap": true, "pads": Color(0.42, 0.26, 0.16)})
-		"armor": return human({"skin": Color(0.80, 0.56, 0.40), "hair": Color(0.24, 0.15, 0.10), "top": Color(0.33, 0.35, 0.38), "pants": Color(0.30, 0.28, 0.27), "boots": Color(0.24, 0.22, 0.22), "plates": Color(0.62, 0.67, 0.73), "helmet": Color(0.62, 0.67, 0.73)})
-		"winter": return human({"skin": Color(0.88, 0.68, 0.54), "hair": Color(0.45, 0.22, 0.12), "long": true, "slim": true, "top": Color(0.25, 0.44, 0.52), "pants": Color(0.35, 0.33, 0.36), "boots": Color(0.42, 0.30, 0.22), "fur": Color(0.95, 0.94, 0.92), "hood": Color(0.25, 0.44, 0.52), "coat": true})
-		"trader": return human({"skin": Color(0.72, 0.50, 0.36), "hair": Color(0.85, 0.83, 0.80), "beard": true, "top": Color(0.72, 0.30, 0.22), "pants": Color(0.44, 0.36, 0.26), "boots": Color(0.30, 0.21, 0.15), "hat": Color(0.82, 0.68, 0.42), "pack": true, "strap": true, "coat": true})
-		"raider": return human({"skin": Color(0.74, 0.52, 0.40), "hair": Color(0.15, 0.12, 0.12), "top": Color(0.27, 0.25, 0.27), "pants": Color(0.35, 0.29, 0.24), "boots": Color(0.20, 0.17, 0.16), "scarf": Color(0.76, 0.20, 0.16), "hood": Color(0.27, 0.25, 0.27), "spikes": true, "strap": true, "tool": "stone_hatchet"})
-		"brute": return human({"skin": Color(0.62, 0.45, 0.38), "hair": Color(0.15, 0.12, 0.12), "top": Color(0.45, 0.24, 0.18), "pants": Color(0.25, 0.24, 0.26), "boots": Color(0.18, 0.16, 0.16), "plates": Color(0.52, 0.36, 0.28), "mask": Color(0.48, 0.50, 0.54), "spikes": true, "wide": 1.28, "tool": "club"})
-	return null
+		"cloth": return {"skin": Color(0.80, 0.56, 0.40), "hair": Color(0.24, 0.15, 0.10), "beard": true, "top": Color(0.80, 0.74, 0.60), "pants": Color(0.47, 0.38, 0.28), "boots": Color(0.36, 0.25, 0.17), "rope": true}
+		"leather": return {"skin": Color(0.66, 0.44, 0.30), "hair": Color(0.13, 0.09, 0.08), "long": true, "slim": true, "top": Color(0.55, 0.34, 0.20), "pants": Color(0.33, 0.36, 0.28), "boots": Color(0.27, 0.19, 0.14), "fur": Color(0.84, 0.78, 0.68), "strap": true, "pads": Color(0.42, 0.26, 0.16)}
+		"armor": return {"skin": Color(0.80, 0.56, 0.40), "hair": Color(0.24, 0.15, 0.10), "top": Color(0.33, 0.35, 0.38), "pants": Color(0.30, 0.28, 0.27), "boots": Color(0.24, 0.22, 0.22), "plates": Color(0.62, 0.67, 0.73), "helmet": Color(0.62, 0.67, 0.73)}
+		"winter": return {"skin": Color(0.88, 0.68, 0.54), "hair": Color(0.45, 0.22, 0.12), "long": true, "slim": true, "top": Color(0.25, 0.44, 0.52), "pants": Color(0.35, 0.33, 0.36), "boots": Color(0.42, 0.30, 0.22), "fur": Color(0.95, 0.94, 0.92), "hood": Color(0.25, 0.44, 0.52), "coat": true}
+		"trader": return {"skin": Color(0.72, 0.50, 0.36), "hair": Color(0.85, 0.83, 0.80), "beard": true, "top": Color(0.72, 0.30, 0.22), "pants": Color(0.44, 0.36, 0.26), "boots": Color(0.30, 0.21, 0.15), "hat": Color(0.82, 0.68, 0.42), "pack": true, "strap": true, "coat": true}
+		"raider": return {"skin": Color(0.74, 0.52, 0.40), "hair": Color(0.15, 0.12, 0.12), "top": Color(0.27, 0.25, 0.27), "pants": Color(0.35, 0.29, 0.24), "boots": Color(0.20, 0.17, 0.16), "scarf": Color(0.76, 0.20, 0.16), "hood": Color(0.27, 0.25, 0.27), "spikes": true, "strap": true, "tool": "stone_hatchet"}
+		"brute": return {"skin": Color(0.62, 0.45, 0.38), "hair": Color(0.15, 0.12, 0.12), "top": Color(0.45, 0.24, 0.18), "pants": Color(0.25, 0.24, 0.26), "boots": Color(0.18, 0.16, 0.16), "plates": Color(0.52, 0.36, 0.28), "mask": Color(0.48, 0.50, 0.54), "spikes": true, "wide": 1.28, "tool": "club"}
+		"hazmat": return {"skin": Color(0.80, 0.56, 0.40), "hair": Color(0.24, 0.15, 0.10), "top": Color(0.92, 0.76, 0.20), "pants": Color(0.86, 0.70, 0.18), "boots": Color(0.20, 0.21, 0.24), "hood": Color(0.92, 0.76, 0.20), "visor": Color(0.55, 0.80, 0.88)}
+		"scientist": return {"skin": Color(0.74, 0.52, 0.40), "hair": Color(0.15, 0.12, 0.12), "top": Color(0.84, 0.88, 0.90), "pants": Color(0.30, 0.42, 0.55), "boots": Color(0.16, 0.18, 0.22), "hood": Color(0.84, 0.88, 0.90), "visor": Color(0.90, 0.45, 0.20), "strap": true, "tool": "pistol"}
+	return {}
 
 
 static func human(d: Dictionary) -> Node3D:
@@ -82,8 +91,9 @@ static func human(d: Dictionary) -> Node3D:
 			h.blob(Vector3(s * 0.105, 0.0, -0.055), Vector3(0.028, 0.085, 0.030), hair, 0.05, 2, 1)
 	if d.has("hood"):
 		var hc: Color = d["hood"]
-		h.blob(Vector3(0, 0.030, 0.045), Vector3(0.165, 0.185, 0.155), hc, 0.03, 4, 2)
-		h.cone(Vector3(0, 0.12, 0.10), 0.11, 0.0, 0.20, 7, hc, Basis(Vector3.RIGHT, 1.1))
+		h.blob(Vector3(0, 0.030, 0.045), Vector3(0.165, 0.185, 0.155), hc, 0.0 if d.has("visor") else 0.03, 4, 2)
+		if not d.has("visor"):
+			h.cone(Vector3(0, 0.12, 0.10), 0.11, 0.0, 0.20, 7, hc, Basis(Vector3.RIGHT, 1.1))
 		if d.has("fur"):
 			for i in 13:
 				var a := -0.9 + i * (PI + 1.8) / 12.0
@@ -111,6 +121,9 @@ static func human(d: Dictionary) -> Node3D:
 		for x in [-0.05, 0.0, 0.05]:
 			h.box(Vector3(x, -0.075, -0.158), Vector3(0.018, 0.060, 0.010), Color(0.08, 0.06, 0.07))
 		h.blob(Vector3(0, 0.02, 0.05), Vector3(0.135, 0.150, 0.130), Color(0.20, 0.17, 0.17), 0.04, 4, 1)
+	if d.has("visor"):
+		h.blob(Vector3(0, 0.0, -0.075), Vector3(0.112, 0.120, 0.085), d["visor"], 0.0, 0, 2)
+		h.cone(Vector3(0, -0.095, -0.130), 0.045, 0.040, 0.07, 9, Color(0.20, 0.21, 0.24), Basis(Vector3.RIGHT, -PI * 0.5))
 	if d.has("hat"):
 		var c: Color = d["hat"]
 		h.cone(Vector3(0, 0.075, 0.01), 0.300, 0.285, 0.018, 14, c, Basis(Vector3.RIGHT, -0.06))
@@ -157,6 +170,10 @@ static func _arm(n: Node3D, id: String) -> void:
 	arm.rotation = Vector3(0.45, 0, 0.12)
 	tool.position = Vector3(0.0, -0.60, -0.10)
 	tool.rotation = Vector3(-1.05, 0, 0)
+	if id == "pistol":  # held forward
+		arm.rotation = Vector3(1.35, 0, 0.0)
+		tool.position = Vector3(0.0, -0.66, -0.06)
+		tool.rotation = Vector3(-PI * 0.5, 0, 0)
 	if id == "club":  # the brute drags something heavier
 		tool.scale = Vector3.ONE * 1.35
 		tool.rotation = Vector3(-1.9, 0, 0.2)

@@ -193,13 +193,13 @@ static func hatchet() -> ArrayMesh:
 		return b.build())
 
 
-static func forearm() -> ArrayMesh:
-	return _cached("forearm", func() -> ArrayMesh:
+static func forearm(skin := SKIN) -> ArrayMesh:
+	return _cached("forearm" + skin.to_html(), func() -> ArrayMesh:
 		var b := MeshBuilder.new()
-		b.blob(Vector3(0, -0.02, 0.30), Vector3(0.062, 0.066, 0.30), SKIN, 0.0, 0, 2)
-		b.blob(Vector3(0, 0, 0), Vector3(0.060, 0.070, 0.066), SKIN.lightened(0.04), 0.0, 0, 2)
+		b.blob(Vector3(0, -0.02, 0.30), Vector3(0.062, 0.066, 0.30), skin, 0.0, 0, 2)
+		b.blob(Vector3(0, 0, 0), Vector3(0.060, 0.070, 0.066), skin.lightened(0.04), 0.0, 0, 2)
 		for i in 4:
-			b.blob(Vector3(-0.045, 0.045 - i * 0.030, -0.030), Vector3(0.034, 0.018, 0.030), SKIN.lightened(0.07), 0.0, 0, 1)
+			b.blob(Vector3(-0.045, 0.045 - i * 0.030, -0.030), Vector3(0.034, 0.018, 0.030), skin.lightened(0.07), 0.0, 0, 1)
 		b.cone(Vector3(0, -0.01, 0.16), 0.074, 0.070, 0.08, 10, Color(0.47, 0.30, 0.18), Basis(Vector3.RIGHT, PI * 0.5))
 		return b.build(true))
 

@@ -31,6 +31,8 @@ const CLEARINGS := {
 	Vector2(-40, -26): 9.0,
 	Vector2(100, -18): 11.0,  # the mine
 	Vector2(-2, -98): 12.0,  # the radio tower
+	Vector2(52, 70): 11.0,  # the locked depot
+	Vector2(-86, -2): 13.0,  # the laboratory
 }
 
 @export var seed_value := 1337

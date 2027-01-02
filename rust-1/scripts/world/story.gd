@@ -43,6 +43,9 @@ func _ready() -> void:
 	_add_guard("raider", ground(TOWER + Vector2(-6, 6)))
 	_add_guard("raider", ground(TOWER + Vector2(7, 5)))
 	_add_guard("brute", ground(TOWER + Vector2(1, 8)), "amplifier")
+	for kind in Outposts.PLACES:
+		for guard in Outposts.PLACES[kind]["guards"]:
+			_add_guard(guard[0], world.outposts[kind].to_global(guard[1]))
 	_add_guard("bear", mine_point(Vector3(0, 0.1, 7.5)))
 
 

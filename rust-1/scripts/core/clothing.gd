@@ -4,11 +4,13 @@ extends RefCounted
 
 ## armor: the part of a hit it takes away. warmth: the part of the cold it keeps
 ## out. speed: a heavy suit slows down.
+## sealed: no radiation comes through.
 const SUITS := {
 	"cloth_suit": {"armor": 0.05, "warmth": 0.25, "speed": 1.0, "look": "cloth"},
 	"leather_suit": {"armor": 0.20, "warmth": 0.40, "speed": 1.0, "look": "leather"},
 	"winter_coat": {"armor": 0.10, "warmth": 0.85, "speed": 0.97, "look": "winter"},
 	"metal_armor": {"armor": 0.45, "warmth": 0.15, "speed": 0.85, "look": "armor"},
+	"hazmat_suit": {"armor": 0.05, "warmth": 0.30, "speed": 0.95, "look": "hazmat", "sealed": true},
 }
 const SHIELD_BLOCK := 0.6
 const SHIELD_STAMINA := 8.0

@@ -1,10 +1,12 @@
 extends Control
-## Main menu: three saves, continue or start a new game, how hard it is.
+## Main menu: three saves, continue or start a new game, how hard it is,
+## and who the player wants to be.
 
 const WORLD_SCENE := "res://scenes/world/world.tscn"
 const ControlsMenu := preload("res://scripts/ui/controls_menu.gd")
 const SettingsMenu := preload("res://scripts/ui/settings_menu.gd")
 const World := preload("res://scripts/world/world.gd")
+const LookMenu := preload("res://scripts/ui/look_menu.gd")
 const SLOTS := 3
 
 ## Tests point this at their own file. The first save has this name, the others _2 and _3.
@@ -136,6 +138,13 @@ func _on_start_pressed() -> void:
 		start_button.text = "هل تبدأ من جديد فعلًا؟"
 		status.text = "سيُحذف حفظك الحالي."
 		return
+	var who := LookMenu.new()
+	who.chosen.connect(_start_new)
+	add_child(who)
+
+
+func _start_new(look: Dictionary) -> void:
+	World.chosen_look = look
 	SaveSystem.erase(key_of(slot))
 	_enter(false)
 

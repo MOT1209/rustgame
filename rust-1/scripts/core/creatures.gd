@@ -6,6 +6,7 @@ extends RefCounted
 ## mood: "shy" runs away, "calm" fights back, "wild" hunts the player.
 ## sees, reach: metres. windup: the warning before a hit, in seconds.
 ## fears_fire: stays out of the light of a fire. breaks: hits walls in its way.
+## shoots: reach is how far its gun carries, and only what it can see is hit.
 const TYPES := {
 	"rabbit": {"name": "أرنب", "health": 15.0, "mood": "shy", "walk": 1.5, "run": 7.0, "sees": 10.0,
 			"size": Vector3(0.45, 0.5, 0.6), "loot": {"raw_meat": 1, "leather": 1}},
@@ -34,6 +35,9 @@ const TYPES := {
 	"brute": {"name": "زعيم الغزاة", "health": 250.0, "mood": "wild", "walk": 1.1, "run": 4.1, "sees": 16.0,
 			"damage": 30.0, "reach": 2.8, "wait": 2.0, "windup": 0.85, "breaks": true, "person": true, "masked": true,
 			"size": Vector3(1.0, 2.0, 1.0), "loot": {"amplifier": 1, "scrap": 40, "frag": 60, "hqm": 10}},
+	"scientist": {"name": "حارس المختبر", "health": 90.0, "mood": "wild", "walk": 1.3, "run": 4.4, "sees": 22.0,
+			"damage": 10.0, "reach": 15.0, "wait": 1.5, "windup": 0.8, "shoots": true, "person": true,
+			"size": Vector3(0.7, 1.8, 0.7), "loot": {"ammo": 8, "scrap": 12, "syringe": 1}},
 }
 
 ## The player picks one when a new game starts.

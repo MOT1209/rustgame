@@ -10,7 +10,7 @@ const Config := preload("res://scripts/core/config.gd")
 
 ## Raise this when world.gd places things differently: the saved node numbers
 ## would then mean other nodes. Everything else in the save stays valid.
-const LAYOUT := 2
+const LAYOUT := 3
 
 const STATS := ["health", "hunger", "thirst", "stamina", "temperature", "radiation", "bleeding"]
 
@@ -48,6 +48,8 @@ static func capture(world: Node) -> Dictionary:
 		"difficulty": world.difficulty,
 		"weather": {"state": world.weather.state, "left": world.weather.left},
 		"journal": world.story.journal.save_data(),
+		"look": world.look,
+		"crates": world.outposts.values().map(func(place: Outpost) -> Array: return place.save_data()),
 		"worn": Inventory.worn.duplicate(),
 		"food_ages": Inventory.food_ages(),
 		"spawn": _to_dict(player._spawn_pos),
@@ -60,6 +62,7 @@ static func prepare(world: Node, data: Dictionary) -> void:
 	var extra: Dictionary = data["godot"]
 	world.world_seed = int(extra.get("seed", world.world_seed))
 	world.day = int(data["world"]["day"])
+	world.look = Looks.read(extra.get("look"))
 	world.difficulty = str(extra.get("difficulty", "normal"))
 	world._time_of_day = fposmod(float(data["time"]) / Config.DAY_LENGTH, 1.0)
 	if int(extra.get("layout", 0)) == LAYOUT:
@@ -73,7 +76,14 @@ static func restore(world: Node, data: Dictionary) -> void:
 	# Before the belt, a save held the number of slots: 30 was the backpack.
 	Inventory.restore(data["inventory"], extra.get("backpack", int(extra.get("capacity", 0)) >= 30) == true,
 			extra.get("worn", {}), extra.get("food_ages", {}))
+	# Older games began with a stone that was not in the bag.
+	if int(extra.get("layout", 0)) < 3 and not Inventory.has("rock"):
+		Inventory.add_up_to("rock", 1)
 	_restore_story(world, extra)
+	var crates = extra.get("crates")
+	if crates is Array and crates.size() == world.outposts.size():
+		for i in crates.size():
+			world.outposts.values()[i].load_data(crates[i])
 	for entry in data["buildings"]["structures"]:
 		if entry is Dictionary:
 			_restore_structure(world, entry)

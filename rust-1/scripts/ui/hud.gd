@@ -41,6 +41,7 @@ var _foe: Control
 var _foe_time := 0.0
 var _hit_mark: Label
 var _blood: ColorRect
+var _radiation: Label
 
 
 func _ready() -> void:
@@ -81,6 +82,8 @@ func _process(delta: float) -> void:
 	_foe.visible = _foe_time > 0.0
 	_hit_mark.modulate.a = move_toward(_hit_mark.modulate.a, 0.0, delta * 4.0)
 	_blood.color.a = move_toward(_blood.color.a, 0.0, delta * 0.9)
+	var poison: float = get_parent().player.radiation
+	_radiation.text = tr("إشعاع: %d من 100") % ceili(poison) if poison >= 1.0 else ""
 	_draw_target()
 
 
@@ -95,6 +98,7 @@ func _build_bars() -> void:
 	thirst_bar = _bar(corner, 2, Color(0.16, 0.52, 0.86), "العطش")
 	stamina_bar = _bar(corner, 3, Color(0.22, 0.62, 0.32), "اللياقة")
 	temperature_bar = _bar(corner, 4, Color(0.78, 0.38, 0.22), "الدفء")
+	_radiation = UiKit.label(corner, "", Rect2(264, -141, 200, 26), 17, Color(0.62, 1.0, 0.35), HORIZONTAL_ALIGNMENT_LEFT, true, 7)
 
 
 func _bar(parent: Node, row: int, color: Color, caption: String) -> ProgressBar:

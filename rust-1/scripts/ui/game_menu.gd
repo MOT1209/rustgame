@@ -8,7 +8,7 @@ const Items := preload("res://scripts/core/items.gd")
 const TABS := [["all", "الكل"], ["tools", "أدوات"], ["weapons", "أسلحة"], ["build", "بناء"], ["home", "معيشة"], ["care", "طب وثياب"]]
 ## recipe id -> tab, in the order they are shown.
 const RECIPES := {
-	"stone_axe": "tools", "stone_pickaxe": "tools", "hammer": "tools", "torch": "tools", "building_plan": "tools",
+	"rock": "tools", "stone_axe": "tools", "stone_pickaxe": "tools", "hammer": "tools", "torch": "tools", "building_plan": "tools",
 	"spear": "weapons", "campfire": "home", "bed": "home", "wooden_box": "build", "wooden_door": "build",
 	"workbench": "build", "bow": "weapons", "arrow": "weapons", "club": "weapons", "bandage": "care", "cloth_suit": "care",
 	"leather_suit": "care", "palisade": "build", "spikes": "build", "bridge": "build", "farm": "home", "seeds": "home",
@@ -16,6 +16,7 @@ const RECIPES := {
 	"iron_axe": "tools", "iron_pickaxe": "tools", "compass": "tools", "shield": "weapons", "crossbow": "weapons",
 	"bolt": "weapons", "machete": "weapons", "gate": "build", "watchtower": "build", "cooking_pot": "home",
 	"winter_coat": "care", "syringe": "care", "sword": "weapons", "metal_armor": "care",
+	"pistol": "weapons", "ammo": "weapons",
 }
 const BENCHES := {"Workbench": "طاولة العمل", "Anvil": "السندان"}
 const SIZE := Vector2(1100, 610)
@@ -341,13 +342,24 @@ func _draw_item(frame: Control) -> void:
 		UiKit.label(side, help, Rect2(16, 250, wide, 200), _f(17), UiKit.SOFT)
 		return
 	var id: String = item["id"]
-	_draw_head(side, id, "فاسد! أكله يؤذيك" if Inventory.is_spoiled(id) else tr("العدد: %d") % item["count"])
+	var under := tr("العدد: %d") % item["count"]
+	if Inventory.is_spoiled(id):
+		under = "فاسد! أكله يؤذيك"
+	elif Weapons.LASTS.has(id):
+		under = tr("الحالة: %d من 100") % ceili(Weapons.condition(item) * 100.0)
+	_draw_head(side, id, under)
 	var end := side.size.y
 	var half := (wide - 10.0) * 0.5
 	var plain := UiKit.style(Color(1, 1, 1, 0.12), 12)
 	UiKit.button(side, Rect2(16, end - 138, half, 52), plain, slot_quick.bind(Inventory.bag(), _picked),
 			"إلى الحقيبة" if _picked < Inventory.BELT else "إلى الشريط", _f(17))
 	UiKit.button(side, Rect2(26 + half, end - 138, half, 52), plain, _on_split, "قسّم النصف", _f(17)).disabled = item["count"] < 2
+	var cost := Inventory.repair_cost(_picked)
+	if not cost.is_empty():
+		var able := cost.keys().all(func(need: String) -> bool: return Inventory.has(need, cost[need]))
+		var fix := UiKit.button(side, Rect2(16, end - 196, wide, 50), plain, Inventory.repair.bind(_picked),
+				tr("إصلاح: %s") % Texts.cost(cost), _f(15), UiKit.GOOD if able else UiKit.BAD)
+		fix.disabled = not able
 	var text := ""
 	if world.player.is_usable(id):
 		text = "استخدم"

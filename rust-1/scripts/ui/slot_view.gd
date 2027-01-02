@@ -1,7 +1,7 @@
 class_name SlotView
 extends Button
-## One slot of an inventory on the screen: picture, amount, and the number key
-## on the belt. In the menu it can be clicked, dragged and dropped on.
+## One slot of an inventory on the screen: picture, amount, how worn it is, and
+## the number key on the belt. In the menu it can be clicked, dragged and dropped on.
 
 const MARK := Color(0.98, 0.62, 0.24)
 
@@ -44,6 +44,12 @@ func _show_item(item: Dictionary) -> void:
 	if item["count"] > 1:
 		UiKit.label(self, str(item["count"]), Rect2(0, size.y - 25 - under, size.x - 7, 23), 15, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true, 6) \
 				.text_direction = Control.TEXT_DIRECTION_LTR
+
+	var good := Weapons.condition(item)
+	if good < 1.0:
+		var tall := size.y - 12.0
+		UiKit.panel(self, Rect2(size.x - 9, 6, 5, tall), UiKit.style(Color(0, 0, 0, 0.55), 2))
+		UiKit.panel(self, Rect2(size.x - 9, 6 + tall * (1.0 - good), 5, maxf(tall * good, 2.0)), UiKit.style(UiKit.GOOD if good > 0.35 else UiKit.BAD, 2))
 
 
 func _pressed() -> void:

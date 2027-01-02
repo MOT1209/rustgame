@@ -35,6 +35,12 @@
     {"id": "stew", "displayName": "Stew", "category": "Food", "stackLimit": 5},
     {"id": "radio_cable", "displayName": "Radio Cable", "category": "Quest", "stackLimit": 1},
     {"id": "generator", "displayName": "Generator", "category": "Quest", "stackLimit": 1},
-    {"id": "amplifier", "displayName": "Signal Amplifier", "category": "Quest", "stackLimit": 1}
+    {"id": "amplifier", "displayName": "Signal Amplifier", "category": "Quest", "stackLimit": 1},
+    {"id": "rock", "displayName": "Hand Stone", "category": "Tool", "stackLimit": 1},
+    {"id": "ammo", "displayName": "Bullets", "category": "Ammo", "stackLimit": 120},
+    {"id": "fuse", "displayName": "Fuse", "category": "Item", "stackLimit": 10},
+    {"id": "green_card", "displayName": "Green Card", "category": "Item", "stackLimit": 5},
+    {"id": "blue_card", "displayName": "Blue Card", "category": "Item", "stackLimit": 5},
+    {"id": "hazmat_suit", "displayName": "Hazmat Suit", "category": "Clothing", "stackLimit": 1}
   ]
 }

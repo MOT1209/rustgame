@@ -115,7 +115,12 @@ func _step_up(delta: float) -> void:
 ## The blow lands. `victim` is the player or something that was built.
 func strike(victim: Node3D) -> void:
 	_pose.strike()
-	Sound.play_at("swing", global_position)
+	if def.get("shoots", false):
+		var aim := victim.global_position + Vector3(0, 1.2, 0) if victim != null else to_global(Vector3(0.3, 1.4, -def["reach"]))
+		Tracer.show_shot(world, to_global(Vector3(0.28, 1.35, -0.7)), aim)
+		Sound.play_at("shot", global_position)
+	else:
+		Sound.play_at("swing", global_position)
 	if victim == null:
 		return
 	if victim == world.player:

@@ -19,10 +19,21 @@ const ITEMS := {
 	"gate": "بوابة", "watchtower": "برج مراقبة", "spikes": "أشواك خشبية", "bridge": "جسر", "map": "خريطة", "compass": "بوصلة",
 	"feather": "ريش", "seeds": "بذور", "egg": "بيض", "fried_egg": "بيض مقلي", "jerky": "قديد", "carrot": "جزر", "stew": "حساء",
 	"radio_cable": "سلك الراديو", "generator": "المولّد", "amplifier": "مكبّر الإشارة",
+	"rock": "حجر اليد", "ammo": "رصاص", "fuse": "فيوز", "green_card": "البطاقة الخضراء", "blue_card": "البطاقة الزرقاء",
+	"hazmat_suit": "بدلة واقية",
 }
 
 ## {action} becomes the key or phone button of that action.
 const ABOUT := {
+	"rock": "تضرب به أول الأمر. اختر خانته مرة ثانية لتفرغ يدك",
+	"pistol": "يصيب من بعيد فورًا: ضرر 45",
+	"ammo": "للمسدس",
+	"fuse": "يعيد الكهرباء إلى باب مغلق",
+	"green_card": "تفتح المخزن المغلق مع فيوز",
+	"blue_card": "تفتح المختبر مع فيوز",
+	"hazmat_suit": "لا يدخلها الإشعاع. البسها في المختبر",
+	"pipe": "لصنع المسدس",
+	"spring": "لصنع المسدس",
 	"stone_hatchet": "أمسكه لتجمع ضعف الخشب من الشجر",
 	"stone_pickaxe": "أمسكه لتجمع ضعف الحجر والخام",
 	"hammer": "ترقية البيت وإصلاحه ({upgrade_build}) وهدمه ({demolish})",

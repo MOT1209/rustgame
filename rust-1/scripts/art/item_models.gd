@@ -3,7 +3,7 @@ extends RefCounted
 ## One small model per item, for the icons and for the hand.
 
 ## Worn things are shown on a person.
-const SUITS := {"cloth_suit": "cloth", "leather_suit": "leather", "winter_coat": "winter", "metal_armor": "armor"}
+const SUITS := {"cloth_suit": "cloth", "leather_suit": "leather", "winter_coat": "winter", "metal_armor": "armor", "hazmat_suit": "hazmat"}
 const TIE := Color(0.80, 0.68, 0.45)
 const FLINT := Color(0.66, 0.65, 0.70)
 const STEEL := Color(0.50, 0.53, 0.58)
@@ -20,7 +20,7 @@ static func node(id: String) -> Node3D:
 	match id:
 		"stone_hatchet":
 			return GameModels.show(GameModels.hatchet(), 0.012)
-		"stone":
+		"stone", "rock":
 			return GameModels.show(GameModels.rock(1), 0.03)
 		"iron":
 			return GameModels.show(GameModels.rock(2, Color(0.80, 0.48, 0.30)), 0.03)

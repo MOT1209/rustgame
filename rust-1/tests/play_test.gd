@@ -67,6 +67,15 @@ func _run() -> void:
 	_player = _world.get_node("Player")
 	_hud = _world.get_node("HUD")
 	_no_errors("the world opens")
+	_check(_inv.bag().at(0).get("id") == "rock" and _player.hand() == "rock", "a new game begins with the stone on the belt and in the hand")
+	_check(_player._hands.item == "rock" and _player._hands._node != null, "and it is seen")
+	await _key(KEY_1)
+	_check(_player.hand() == "" and _player._hands._node == null and _inv.has("rock"), "1 puts it away, the hand is empty")
+	for i in 7:
+		_player._next_slot(-1)
+	_check(_player.belt_slot == -1, "the wheel also passes the empty hand")
+	await _key(KEY_1)
+	_check(_player.hand() == "rock", "1 takes it again")
 	var closest := INF
 	for node: Node3D in _world._live_nodes.values():
 		closest = minf(closest, node.global_position.distance_to(_player.global_position))
@@ -838,6 +847,16 @@ func _test_menu() -> void:
 	menu.save_key = KEY
 	root.add_child(menu)
 	_check(not menu.continue_button.visible, "no Continue without a save")
+	var picked := []
+	menu._on_start_pressed()
+	var who: Node = menu.get_child(-1)
+	who.chosen.disconnect(menu._start_new)
+	who.chosen.connect(func(look: Dictionary) -> void: picked.append(look))
+	who._pick("woman", true)
+	who._pick("hair", 2)
+	_check(_has_text(who, "من أنت؟") and not _has_text(who, "اللحية"), "a new game asks who you are")
+	who._start()
+	_check(picked == [{"woman": true, "skin": 0, "hair": 2, "beard": true}], "and keeps the answer")
 	menu.free()
 	_no_errors("the menu")
 

@@ -14,6 +14,7 @@ func _tests() -> void:
 	_terrain = _world.terrain
 	await _test_wolf()
 	await _test_bow()
+	await _test_pistol()
 	await _test_animals()
 	await _test_mask()
 	await _test_attack()
@@ -26,6 +27,9 @@ func _tests() -> void:
 	await _test_bag_at_death()
 	await _test_rotten_food()
 	await _test_night_pack()
+	await _test_wear()
+	await _test_guard()
+	await _test_outposts()
 	await _test_weather()
 	await _test_map()
 	await _test_trader()
@@ -98,11 +102,32 @@ func _test_bow() -> void:
 	_no_errors("the bow")
 
 
+func _test_pistol() -> void:
+	_inv.reset()
+	_inv.add("pistol")
+	_inv.add("ammo", 3)
+	_player.choose(0)
+	var deer := await _meet("deer", 20.0)
+	deer.set_physics_process(false)
+	await _press("attack")
+	await _frames(10)
+	_check(_inv.count("ammo") == 2 and deer.health < deer.def["health"], "a bullet hits from far away (%.0f)" % deer.health)
+	_check(_inv.bag().at(0).get("wear") == 1, "the pistol wears out")
+	_inv.consume("ammo", 2)
+	await _frames(40)
+	_said.clear()
+	await _press("attack")
+	_check("رصاص" in " ".join(_said), "without bullets it says so")
+	_world.wildlife.clear()
+	_no_errors("the pistol")
+
+
 ## Every kind lives for a while with the player next to it.
 func _test_animals() -> void:
 	_player.choose(-1)
 	for kind: String in load("res://scripts/core/creatures.gd").TYPES:
-		var beast := await _meet(kind, 9.0)
+		var gun: bool = load("res://scripts/core/creatures.gd").TYPES[kind].get("shoots", false)
+		var beast := await _meet(kind, 19.0 if gun else 9.0)  # a gun makes coming closer needless
 		var start: Vector3 = beast.global_position
 		beast.mind.provoke()
 		await _frames(90)
@@ -313,6 +338,141 @@ func _test_bag_at_death() -> void:
 	_no_errors("dying")
 
 
+func _test_wear() -> void:
+	_heal()
+	_inv.reset()
+	_inv.add("stone_hatchet")
+	_player.choose(0)
+	var tree: Node
+	for node in _world._live_nodes.values():
+		if node.kind == 0 and node.hits_left == 5:
+			tree = node
+	_player._gather_from(tree)
+	_check(_inv.bag().at(0).get("wear") == 1, "gathering wears the hatchet")
+	_inv.bag().at(0)["wear"] = 75
+	_inv.add("wood", 200)
+	_inv.add("stone", 100)
+	var cost: Dictionary = _inv.repair_cost(0)
+	_world.menu.open("bag")
+	_world.menu.slot_clicked(_inv.bag(), 0)
+	_check(_has_text(_world.menu, "50") and cost["wood"] == 30, "the bag shows how worn it is")
+	_world.menu.close()
+	var wood: int = _inv.count("wood")
+	_check(_inv.repair(0) and not _inv.bag().at(0).has("wear") and _inv.count("wood") == wood - 30, "it can be repaired")
+	_inv.bag().at(0)["wear"] = 149
+	_said.clear()
+	_player._gather_from(tree)
+	_check(not _inv.has("stone_hatchet") and "انكسر" in " ".join(_said), "at last it breaks")
+	_check(_player.hand() == "", "and the hand is empty")
+	_inv.add("spear")
+	_inv.bag().at(0)["wear"] = 9
+	_inv.move_slot(_inv.bag(), 0, _inv.bag(), 12)
+	_player.global_position = _ground(20, 20)
+	_player.take_damage(999.0, true)
+	await _frames(5)
+	for node in _world.structures():
+		if node.get_meta("structure") == "Bag":
+			node.interact()
+	_check(_inv.bag().at(_inv.bag().find("spear")).get("wear") == 9, "a lost and found spear is as worn as before")
+	_no_errors("wear")
+
+
+func _test_guard() -> void:
+	_inv.reset()
+	_player.choose(-1)
+	var guard := await _meet("scientist", 9.0)
+	guard.mind.provoke()
+	for i in 300:
+		await physics_frame
+		if _player.health < 99.0:
+			break
+	_check(_player.health < 99.0 and guard.global_position.distance_to(_player.global_position) > 6.0, "a guard shoots from a distance")
+	var wall: Node3D = _world.add_structure("Palisade", _ground(0, -1.6), 0.0)
+	await _frames(90)
+	_heal()
+	guard.mind._look = 99.0
+	_check(not guard.mind._can_reach(_player), "but not through a wall")
+	wall.free()
+	_world.wildlife.clear()
+	_heal()
+	_no_errors("the guard")
+
+
+## The whole chain: card, fuse, depot, suit, laboratory.
+func _test_outposts() -> void:
+	_heal()
+	_inv.reset()
+	var station: Node3D = _world.outposts["station"]
+	var depot: Node3D = _world.outposts["depot"]
+	var lab: Node3D = _world.outposts["lab"]
+	_check(_player.hand() == "", "nothing is in the hand")
+	await _loot(station.crates[0])
+	_check(_inv.has("green_card") and _inv.has("fuse"), "the station has a card and a fuse")
+	_check(not station.crates[0].visible, "the empty crate is gone")
+	# Walking through the entrance and up to the locked door.
+	_player.global_position = depot.to_global(Vector3(-1.7, 0.4, -8.0))
+	_player.rotation.y = depot.rotation.y + PI
+	await _frames(10)
+	Input.action_press("move_forward")
+	await _frames(70)
+	Input.action_release("move_forward")
+	_check(depot.to_local(_player.global_position).z > -4.0, "one can walk into the depot (%.1f)" % depot.to_local(_player.global_position).z)
+	var before_door: Vector3 = depot.door.to_global(Vector3(0, 0.1, -1.6))
+	await _look_at(before_door, depot.door.to_global(Vector3(0, 1.2, 0)))
+	_check(_player.builder.target() == depot.door and "الفيوز" in depot.door.prompt(), "the door asks for a fuse")
+	await _press("interact")
+	await _press("interact")
+	_check(depot.door.is_open() and not _inv.has("green_card") and not _inv.has("fuse"), "fuse and card open it")
+	await _frames(60)
+	_player.rotation.y = depot.rotation.y + PI
+	Input.action_press("move_forward")
+	await _frames(50)
+	Input.action_release("move_forward")
+	_check(depot.to_local(_player.global_position).z > 1.5, "and one can walk through (%.1f)" % depot.to_local(_player.global_position).z)
+	await _loot(depot.crates[0])
+	_check(_inv.has("blue_card") and _inv.has("hazmat_suit"), "the depot has the blue card and the suit")
+	_player.global_position = lab.door.to_global(Vector3(0, 0.1, -1.6))
+	_player.radiation = 0.0
+	await _frames(60)
+	_check(_player.radiation > 3.0 and "إشعاع" in _hud._radiation.text, "the laboratory is poisoned (%.1f)" % _player.radiation)
+	_inv.wear(_inv.bag().find("hazmat_suit"))
+	var dose: float = _player.radiation
+	await _frames(60)
+	_check(_player.radiation < dose, "the suit keeps it out")
+	lab.door.interact()
+	lab.door.interact()
+	_check(lab.door.is_open(), "the blue card opens the laboratory")
+	await _loot(lab.crates[0])
+	_check(_inv.has("pistol") and _inv.has("ammo"), "a pistol lies there")
+	lab.door.open_left = 0.01
+	await _frames(5)
+	_check(not lab.door.is_open(), "the door closes again")
+	_player.global_position = lab.door.to_global(Vector3(0, 0.1, 2.0))
+	lab.door.interact()
+	_check(lab.door.is_open(), "nobody is locked in")
+	_check(_world.blocked_reason(Vector2i(roundi(52 / 3.0), roundi(70 / 3.0))) != "", "no house can stand on the depot")
+	_inv.take_off("body")
+	_player.radiation = 0.0
+	_player.place_at(_ground(0, 0))
+	await _frames(5)
+	_no_errors("the outposts")
+
+
+## Opens a crate and takes everything with clicks.
+func _loot(crate: Node3D) -> void:
+	_player.global_position = crate.to_global(Vector3(0, 0.1, 1.4))
+	await _frames(3)
+	crate.interact()
+	for item in crate.storage.to_array():
+		_world.menu.slot_clicked(crate.storage, item["slot"])
+	_world.menu.close()
+	await _frames(3)
+
+
+func _player_of(world: Node) -> Node:
+	return world.get_node("Player")
+
+
 func _test_rotten_food() -> void:
 	_heal()
 	_inv.reset()
@@ -442,6 +602,11 @@ func _test_save() -> void:
 	_inv.wear(_inv.bag().find("leather_suit"))
 	_inv.add("raw_meat", 3)
 	_inv.age(100000.0)
+	_inv.add("spear")
+	_inv.bag().at(_inv.bag().find("spear"))["wear"] = 11
+	_world.look = {"woman": true, "skin": 2, "hair": 1, "beard": false}
+	_world.outposts["lab"].crates[0].storage.load_array([])
+	await _frames(3)
 	var gate: Node3D = _world.add_structure("Gate", _ground(-14, -4), 0.5)
 	gate.take_damage(30.0)
 	gate.interact()
@@ -457,6 +622,9 @@ func _test_save() -> void:
 	root.add_child(_world)
 	await _frames(3)
 	_check(_inv.worn["body"] == "leather_suit", "the clothes are back")
+	_check(_inv.bag().at(_inv.bag().find("spear")).get("wear") == 11, "the spear is as worn as before")
+	_check(_world.look["woman"] and _player_of(_world).visual.look["skin"] == 2, "the player looks the same")
+	_check(_world.outposts["lab"].crates[0].left > 800.0 and not _world.outposts["depot"].crates[1].storage.items.is_empty(), "the looted crate is still gone")
 	_check(_inv.is_spoiled("raw_meat"), "the rotten meat is still rotten")
 	_check(_world.story.journal.won and _world.story.journal.job == 1, "the story is back")
 	_check(_world.weather.raining and _world.difficulty == "hard", "the rain and the difficulty too")

@@ -84,6 +84,16 @@ static func machete() -> Node3D:
 	return GameModels.in_node(b, 0.012)
 
 
+static func pistol() -> Node3D:
+	var b := MeshBuilder.new()
+	b.box(Vector3(0, 0.05, -0.08), Vector3(0.050, 0.075, 0.34), STEEL.darkened(0.35))
+	b.box(Vector3(0, 0.095, -0.08), Vector3(0.036, 0.025, 0.32), STEEL.darkened(0.15))
+	b.box(Vector3(0, -0.06, 0.05), Vector3(0.046, 0.18, 0.085), DARK, Basis(Vector3.RIGHT, 0.25))
+	b.box(Vector3(0, -0.01, -0.04), Vector3(0.014, 0.05, 0.07), STEEL.darkened(0.4))
+	b.box(Vector3(0, 0.115, -0.23), Vector3(0.012, 0.02, 0.02), STEEL)
+	return GameModels.in_node(b, 0.008)
+
+
 ## Lies along -Z, the way it flies.
 static func arrow() -> Node3D:
 	var b := MeshBuilder.new()

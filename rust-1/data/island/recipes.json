@@ -26,6 +26,9 @@
     {"id": "spikes", "displayName": "Spikes", "category": "construction", "craftTime": 5, "ingredients": [{"itemId": "wood", "count": 80}], "result": {"itemId": "spikes", "count": 1}},
     {"id": "bridge", "displayName": "Bridge", "category": "construction", "craftTime": 8, "ingredients": [{"itemId": "wood", "count": 220}, {"itemId": "cloth", "count": 6}], "result": {"itemId": "bridge", "count": 1}},
     {"id": "map", "displayName": "Map", "category": "tools", "craftTime": 5, "ingredients": [{"itemId": "cloth", "count": 10}, {"itemId": "wood", "count": 20}], "result": {"itemId": "map", "count": 1}},
-    {"id": "compass", "displayName": "Compass", "category": "tools", "craftTime": 5, "station": "Workbench", "ingredients": [{"itemId": "scrap", "count": 20}, {"itemId": "frag", "count": 5}], "result": {"itemId": "compass", "count": 1}}
+    {"id": "compass", "displayName": "Compass", "category": "tools", "craftTime": 5, "station": "Workbench", "ingredients": [{"itemId": "scrap", "count": 20}, {"itemId": "frag", "count": 5}], "result": {"itemId": "compass", "count": 1}},
+    {"id": "rock", "displayName": "Hand Stone", "category": "tools", "craftTime": 2, "ingredients": [{"itemId": "stone", "count": 10}], "result": {"itemId": "rock", "count": 1}},
+    {"id": "ammo", "displayName": "Bullets", "category": "weapons", "craftTime": 4, "station": "Workbench", "ingredients": [{"itemId": "frag", "count": 10}, {"itemId": "sulfur", "count": 20}], "result": {"itemId": "ammo", "count": 10}},
+    {"id": "pistol", "displayName": "Pistol", "category": "weapons", "craftTime": 14, "station": "Anvil", "ingredients": [{"itemId": "frag", "count": 120}, {"itemId": "pipe", "count": 1}, {"itemId": "spring", "count": 1}], "result": {"itemId": "pistol", "count": 1}}
   ]
 }

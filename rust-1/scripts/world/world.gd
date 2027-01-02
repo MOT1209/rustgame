@@ -49,6 +49,7 @@ static var continue_saved := false
 ## The save and the difficulty chosen there ("" = the exported key).
 static var chosen_key := ""
 static var chosen_difficulty := "normal"
+static var chosen_look: Dictionary = Looks.FIRST
 
 @export var world_seed := 2027
 ## Tests point this at their own file.
@@ -60,6 +61,8 @@ var menu: GameMenu
 var weather: Weather
 var wildlife: Wildlife
 var story: Story
+var look: Dictionary = Looks.FIRST
+var outposts: Dictionary = {}  # kind -> Outpost
 var rules := BuildRules.new()
 ## Harvested nodes and collected loot: number -> seconds until it is back.
 var regrowing: Dictionary = {}
@@ -88,6 +91,7 @@ func _ready() -> void:
 	if not chosen_key.is_empty():
 		save_key = chosen_key
 	difficulty = chosen_difficulty
+	look = chosen_look
 	var saved := SaveSystem.read(save_key) if continue_saved else {}
 	continue_saved = false
 	Inventory.reset()
@@ -97,11 +101,12 @@ func _ready() -> void:
 	_light = SkyLight.new(sun, world_env.environment)
 	player.place_at(Vector3(Story.START.x, terrain.height_at(Story.START.x, Story.START.y) + 0.2, Story.START.y))
 	_spawn_landmarks()
+	_spawn_outposts()
 	_spawn_resources()
 	_spawn_loot()
 	add_child(_grass)
 	var bare: Array = CABINS.map(func(c: Array) -> Array: return [c[0], 4.6])
-	_grass.plant(terrain, LAND_RADIUS, bare + [[STATION, 12.5], [Story.MINE, 9.0], [Story.TOWER, 5.0]], world_seed)
+	_grass.plant(terrain, LAND_RADIUS, bare + [[Outposts.PLACES["depot"]["at"], 7.0], [Outposts.PLACES["lab"]["at"], 9.5], [STATION, 12.5], [Story.MINE, 9.0], [Story.TOWER, 5.0]], world_seed)
 	weather = Weather.new()
 	add_child(weather)
 	wildlife = Wildlife.new()
@@ -115,10 +120,12 @@ func _ready() -> void:
 	add_child(TouchControls.new())
 	add_child(MapScreen.new())
 	if saved.is_empty():
+		Inventory.add("rock")
 		GameEvents.show_message(tr("تحطمت سفينتك. اجمع الخشب والحجر قبل أن يحل الليل!"))
 	else:
 		WorldSave.restore(self, saved)
 		GameEvents.show_message(tr("أهلًا بعودتك! اليوم %d") % day)
+	player.set_look(look)
 	GameEvents.notify_goal(story.journal)
 	_tick_day_night(0.0)
 	GameEvents.notify_day(day)
@@ -265,6 +272,9 @@ func blocked_reason(cell: Vector2i) -> String:
 		return "المكان محجوز"
 	for cabin in CABINS:
 		if at.distance_to(cabin[0]) < 7.0:
+			return "المكان محجوز"
+	for kind in Outposts.PLACES:
+		if at.distance_to(Outposts.PLACES[kind]["at"]) < 14.0:
 			return "المكان محجوز"
 	if at.distance_to(Story.MINE) < 14.0 or at.distance_to(Story.TOWER) < 10.0:
 		return "المكان محجوز"
@@ -429,6 +439,18 @@ func _spawn_landmarks() -> void:
 	# The station faces the road.
 	_add_solid(GameModels.petrol_station(),
 			Vector3(STATION.x, terrain.height_at(STATION.x, STATION.y), STATION.y), 1.19, "PetrolStation")
+
+
+func _spawn_outposts() -> void:
+	for kind in Outposts.PLACES:
+		var place := Outpost.new()
+		place.setup(kind, self)
+		add_child(place)
+		outposts[kind] = place
+
+
+func is_radioactive(at: Vector3) -> bool:
+	return outposts["lab"].is_radioactive(at)
 
 
 func _add_resource(kind: int, pos: Vector3, size: float) -> void:

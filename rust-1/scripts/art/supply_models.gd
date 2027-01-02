@@ -140,3 +140,30 @@ static func amplifier(b: MeshBuilder) -> void:
 	for x in [-0.20, 0.0, 0.20]:
 		b.cone(Vector3(x, 0.18, 0), 0.05, 0.045, 0.16, 8, Color(0.95, 0.75, 0.45))
 	b.limb(Vector3(0.28, 0.16, 0), Vector3(0.36, 0.52, 0), 0.012, 0.008, STEEL, 5)
+
+
+static func ammo(b: MeshBuilder) -> void:
+	for i in 5:
+		var at := Vector3(-0.2 + i * 0.1, -0.1, 0.05 * (i % 2))
+		b.cone(at, 0.04, 0.04, 0.16, 7, Color(0.86, 0.68, 0.28))
+		b.cone(at + Vector3(0, 0.16, 0), 0.04, 0.0, 0.10, 7, Color(0.72, 0.42, 0.24))
+
+
+static func green_card(b: MeshBuilder) -> void:
+	_card(b, Color(0.22, 0.62, 0.34))
+
+
+static func blue_card(b: MeshBuilder) -> void:
+	_card(b, Color(0.20, 0.42, 0.78))
+
+
+static func _card(b: MeshBuilder, color: Color) -> void:
+	b.box(Vector3.ZERO, Vector3(0.62, 0.40, 0.03), color)
+	b.box(Vector3(-0.17, 0.04, 0.02), Vector3(0.16, 0.13, 0.02), Color(0.90, 0.76, 0.34))
+	b.box(Vector3(0, -0.13, 0.02), Vector3(0.54, 0.05, 0.02), Color(0.12, 0.13, 0.15))
+
+
+static func fuse(b: MeshBuilder) -> void:
+	b.cone(Vector3(0, -0.22, 0), 0.12, 0.12, 0.44, 10, CLOTH)
+	for y in [-0.30, 0.22]:
+		b.cone(Vector3(0, y, 0), 0.14, 0.14, 0.10, 10, Color(0.80, 0.60, 0.30))

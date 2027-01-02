@@ -4,6 +4,7 @@ extends Node
 const Arrow := preload("res://scripts/world/arrow.gd")
 const AIM_HELP := 0.80  # cosine: a creature this close to the crosshair is hit
 const HIT_DELAY := 0.13  # the blow lands in the middle of the swing
+const MUZZLE := Vector3(0.25, 1.5, -0.9)  # where the flash of a shot is
 const ATTACK_MASK := 1 | 4 | Creature.LAYER
 
 ## Seconds the bow has been drawn; -1 = not drawing.
@@ -51,7 +52,7 @@ func pulled() -> float:
 	return 0.0 if drawn < 0.0 else Weapons.draw_strength(drawn, Weapons.RANGED[player.hand()]["draw"])
 
 
-## The attack button goes up: the arrow flies.
+## The attack button goes up: the arrow flies, or the shot falls.
 func release() -> void:
 	if drawn < 0.0:
 		return
@@ -61,6 +62,31 @@ func release() -> void:
 	if weapon.is_empty() or not Inventory.consume(weapon["ammo"]):
 		return
 	_wait = weapon["wait"]
+	if weapon.get("instant", false):
+		_shoot(weapon)
+	else:
+		_let_fly(weapon, strength)
+	Inventory.use_up(player.belt_slot)
+
+
+## A bullet: it hits at once whatever is in the crosshair.
+func _shoot(weapon: Dictionary) -> void:
+	var camera: Camera3D = player.camera
+	var eyes: Vector3 = player.camera_pivot.global_position
+	var to: Vector3 = eyes - camera.global_basis.z * weapon["reach"]
+	var query := PhysicsRayQueryParameters3D.create(eyes, to, ATTACK_MASK)
+	query.exclude = [player.get_rid()]
+	var hit := player.get_world_3d().direct_space_state.intersect_ray(query)
+	Tracer.show_shot(player.get_parent(), player.to_global(MUZZLE), hit.get("position", to))
+	Sound.play("shot")
+	player.shake(0.4)
+	player.turn_view(Vector2(_rng.randf_range(-0.01, 0.01), -0.03))
+	var target: Object = hit.get("collider")
+	if target is Creature and not target.dead:
+		report(target.take_hit(weapon["damage"], player.global_position), target)
+
+
+func _let_fly(weapon: Dictionary, strength: float) -> void:
 	var camera: Camera3D = player.camera
 	var arrow := Arrow.new()
 	arrow.velocity = -camera.global_basis.z * weapon["speed"] * lerpf(0.5, 1.0, strength)
@@ -80,7 +106,7 @@ func swing() -> bool:
 		return false
 	if _landing > 0.0:
 		return true
-	_blow = {"target": target, "weapon": weapon}
+	_blow = {"target": target, "weapon": weapon, "slot": player.belt_slot}
 	_landing = HIT_DELAY
 	player._hit_wait = weapon["wait"]
 	player.swing()
@@ -95,6 +121,8 @@ func _land_blow() -> void:
 		return
 	report(target.take_hit(_blow["weapon"]["damage"], player.global_position), target)
 	player.shake(0.25)
+	if player.belt_slot == _blow["slot"]:
+		Inventory.use_up(player.belt_slot)
 
 
 ## Tells the screen and the ears about a hit, by hand or by arrow.

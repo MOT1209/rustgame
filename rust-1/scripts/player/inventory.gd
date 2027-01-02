@@ -66,6 +66,42 @@ func take_off(part: String) -> void:
 	worn_changed.emit()
 
 
+# --- tools wear out ---
+
+## One hit or shot with the tool in this slot.
+func use_up(slot: int) -> void:
+	var item := _inv.at(slot)
+	if not Weapons.LASTS.has(item.get("id", "")):
+		return
+	item["wear"] = int(item.get("wear", 0)) + 1
+	if Weapons.condition(item) <= 0.0:
+		_inv.take(slot, 1)
+		Sound.play("break")
+		GameEvents.show_message(tr("انكسر: %s") % Texts.item(item["id"]))
+	_moved(1)
+
+
+## What repairing the thing in this slot takes. {} = it needs nothing.
+func repair_cost(slot: int) -> Dictionary:
+	var item := _inv.at(slot)
+	for recipe in Crafting.all_recipes().values():
+		if recipe["result"]["itemId"] == item.get("id", ""):
+			return Weapons.repair_cost(item, Crafting.ingredients_of(recipe))
+	return {}
+
+
+func repair(slot: int) -> bool:
+	var cost := repair_cost(slot)
+	for id in cost:
+		if not has(id, cost[id]):
+			return false
+	for id in cost:
+		_inv.consume(id, cost[id])
+	_inv.at(slot).erase("wear")
+	_moved(1)
+	return true
+
+
 # --- food rots ---
 
 ## Play time goes on; a closed game does not let the food rot.
@@ -228,13 +264,14 @@ func _moved(amount: int) -> int:
 	return amount
 
 
-## Empties everything behind the belt and returns it as [{id, count}].
+## Empties everything behind the belt and returns it as [{id, count, wear}].
 func take_all_behind_belt() -> Array:
 	var out := []
 	for item in _inv.to_array():
 		if item["slot"] >= BELT:
 			_inv.take(item["slot"], item["count"])
-			out.append({"id": item["id"], "count": item["count"]})
+			item.erase("slot")
+			out.append(item)
 	_moved(out.size())
 	return out
 

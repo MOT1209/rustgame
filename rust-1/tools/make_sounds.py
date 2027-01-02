@@ -175,6 +175,10 @@ def sounds():
         "thunder": mix(fade(noise(3.0, 25, 260), 0.05, 0.9), 0.5 * fade(noise(0.5, 100, 1800), 0.01, 0.12)),
         "rain": rain(), "fire": fire(), "night": night(),
         "music_day": day_music(), "music_night": night_music(),
+        # New ones come last, so the noise of the others stays the same.
+        "shot": mix(1.2 * thud(75, 0.35), fade(noise(0.5, 200, 9000), 0.001, 0.05), 0.4 * fade(noise(0.7, 80, 900), 0.002, 0.16)),
+        "deny": mix(0.5 * hull(tone(190, 0.14, (1, 0.6, 0.4)), 0.01, 0.03), (0.18, 0.5 * hull(tone(150, 0.2, (1, 0.6, 0.4)), 0.01, 0.05))),
+        "geiger": mix(*[(s, fade(noise(0.012, 1800, 9000), 0.0005, 0.003)) for s in (0.0, 0.05, 0.16, 0.19, 0.33)]),
     }
 
 

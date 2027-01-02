@@ -7,9 +7,10 @@ const AIM := Vector3(0.13, -0.16, -0.50)
 const LONG := ["stone_hatchet", "stone_pickaxe", "iron_axe", "iron_pickaxe", "hammer", "spear", "bow",
 		"club", "sword", "machete", "torch"]
 
-## The item that is shown; "" is the stone everybody starts with.
+## The item that is shown; "" is the empty fist.
 var item := "-"
 
+var _arm: MeshInstance3D
 var _node: Node3D
 var _shield: Node3D
 var _swing := 0.0
@@ -18,11 +19,17 @@ var _draw := 0.0
 
 func _ready() -> void:
 	name = "Hands"
-	var arm := GameModels.show(GameModels.forearm(), 0.006)
-	arm.rotation = Vector3(0.35, 0.30, 0)
-	add_child(arm)
-	arm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	show_skin(GameModels.SKIN)
 	hold("")
+
+
+func show_skin(skin: Color) -> void:
+	if _arm:
+		_arm.queue_free()
+	_arm = GameModels.show(GameModels.forearm(skin), 0.006)
+	_arm.rotation = Vector3(0.35, 0.30, 0)
+	_arm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_arm)
 
 
 func hold(id: String) -> void:
@@ -31,8 +38,11 @@ func hold(id: String) -> void:
 	item = id
 	if _node:
 		_node.queue_free()
-	_node = ItemModels.node(id if not id.is_empty() else "stone")
+		_node = null
 	if id.is_empty():
+		return
+	_node = ItemModels.node(id)
+	if id == "rock":
 		_node.scale = Vector3.ONE * 0.085
 		_node.position = Vector3(-0.01, 0.03, -0.05)
 	elif id == "building_plan":
@@ -42,6 +52,8 @@ func hold(id: String) -> void:
 	elif id == "crossbow":
 		_node.scale = Vector3.ONE * 0.62
 		_node.position = Vector3(-0.02, 0.10, -0.12)
+	elif id == "pistol":
+		_node.position = Vector3(-0.02, 0.12, -0.10)
 	elif id in LONG:
 		_node.rotation = Vector3(-0.42, 0.10, 0.12)
 		_node.position = Vector3(-0.01, 0.09, -0.04)

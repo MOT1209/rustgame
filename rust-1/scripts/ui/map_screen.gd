@@ -53,6 +53,9 @@ func open() -> void:
 	_mark(world.STATION, "محطة الوقود")
 	_mark(Story.MINE, "المنجم")
 	_mark(Story.TOWER, "برج الراديو")
+	for kind in Outposts.PLACES:
+		if not Outposts.PLACES[kind]["name"].is_empty():
+			_mark(Outposts.PLACES[kind]["at"], Outposts.PLACES[kind]["name"])
 	_mark(Story.TRADER, "التاجر")
 	_mark(Story.WRECK, "السفينة")
 	for node: Node3D in world.structures():

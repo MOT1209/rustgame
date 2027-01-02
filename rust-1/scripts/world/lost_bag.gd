@@ -33,7 +33,7 @@ func prompt() -> String:
 
 func interact() -> void:
 	for item in storage.to_array():
-		storage.remove(item["id"], Inventory.add_up_to(item["id"], item["count"]))
+		Inventory.send_slot(storage, item["slot"], Inventory.bag())
 	if storage.items.is_empty():
 		GameEvents.show_message(tr("استرجعت كل أغراضك"))
 		queue_free()

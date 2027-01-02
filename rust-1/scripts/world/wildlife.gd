@@ -50,7 +50,7 @@ func _home_in(biome: String, closest: float) -> Vector3:
 		at.y = world.terrain.height_at(at.x, at.z)
 		var low := 0.1 if biome == "swamp" else 1.6
 		if r >= closest and world.terrain.biome_at(at.x, at.z) == biome and at.y > low \
-				and world.terrain.slope_at(at.x, at.z) < 0.7 and at.distance_to(world.player.global_position) > SAFE_CAMP:
+				and not world._in_clearing(at.x, at.z, 0.0) and world.terrain.slope_at(at.x, at.z) < 0.7 and at.distance_to(world.player.global_position) > SAFE_CAMP:
 			break
 	return at
 

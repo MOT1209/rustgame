@@ -216,6 +216,8 @@ static func _solid_of(collider: Object) -> Node3D:
 func _can_reach(victim: Node3D, stretch := 1.0) -> bool:
 	if not is_instance_valid(victim):
 		return false
+	if _def.get("shoots", false) and victim == _player() and not _clear_view(victim):
+		return false
 	var reach: float = _def["reach"] * stretch
 	if victim != _player():
 		reach += 1.2  # a wall is wide, its middle is further away
