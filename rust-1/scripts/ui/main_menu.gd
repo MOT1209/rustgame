@@ -5,6 +5,7 @@ extends Control
 const WORLD_SCENE := "res://scenes/world/world.tscn"
 const SettingsMenu := preload("res://scripts/ui/settings_menu.gd")
 const World := preload("res://scripts/world/world.gd")
+const LoadingCover := preload("res://scripts/ui/loading_cover.gd")
 const LookMenu := preload("res://scripts/ui/look_menu.gd")
 const SLOTS := 3
 const TALL := 84.0  # the big buttons; as wide as a thumb on a phone
@@ -151,4 +152,8 @@ func _enter(continued: bool) -> void:
 	World.chosen_key = key_of(slot)
 	World.chosen_difficulty = Settings.difficulty
 	Sound.silence()
+	add_child(LoadingCover.new())
+	# The island takes a few seconds on a phone; the words have to be drawn first.
+	for i in 2:
+		await get_tree().process_frame
 	get_tree().change_scene_to_file(WORLD_SCENE)

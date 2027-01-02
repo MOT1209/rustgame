@@ -10,6 +10,7 @@ const WorldSave := preload("res://scripts/world/world_save.gd")
 const GameMenu := preload("res://scripts/ui/game_menu.gd")
 const TouchControls := preload("res://scripts/ui/touch_controls.gd")
 const PauseMenu := preload("res://scripts/ui/pause_menu.gd")
+const LoadingCover := preload("res://scripts/ui/loading_cover.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 const Config := preload("res://scripts/core/config.gd")
 
@@ -142,6 +143,9 @@ func _ready() -> void:
 	_fit_shadows()
 	Settings.changed.connect(_fit_shadows)
 	BrowserStore.on_leaving(save_game)
+	var cover := LoadingCover.new()
+	cover.frames = LoadingCover.UNTIL_READY
+	add_child(cover)
 
 
 func _exit_tree() -> void:
