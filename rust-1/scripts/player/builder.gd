@@ -315,6 +315,8 @@ func upgrade() -> bool:
 	for item in cost:
 		Inventory.consume(item, cost[item])
 	piece.set_tier(goal)
+	if not repairing:
+		GameEvents.notify_deed("upgrade:" + goal)
 	player.swing()
 	Sound.play("build")
 	GameEvents.show_message("تم الإصلاح" if repairing else tr("تمت الترقية إلى %s") % tr(Texts.TIERS[goal]))

@@ -13,6 +13,7 @@ const PauseMenu := preload("res://scripts/ui/pause_menu.gd")
 const Terrain := preload("res://scripts/world/terrain.gd")
 const Config := preload("res://scripts/core/config.gd")
 
+const FIRST_ISLAND := 2027
 const LAND_RADIUS := 118.0
 const TREE_COUNT := 210
 const ROCK_COUNT := 46
@@ -36,6 +37,7 @@ const LOOT := {
 	"backpack": 2,
 }
 
+const MORNING := 0.995  # just before sunrise, so the new day starts by itself
 const LOOT_RESPAWN := 600.0  # seconds
 const BLOCKED_RETRY := 1.0  # a blocked spot is not checked again every frame
 const LostBag := preload("res://scripts/world/lost_bag.gd")
@@ -50,8 +52,10 @@ static var continue_saved := false
 static var chosen_key := ""
 static var chosen_difficulty := "normal"
 static var chosen_look: Dictionary = Looks.FIRST
+## 0 = the exported seed, which every island had before 0.7.0.
+static var chosen_seed := 0
 
-@export var world_seed := 2027
+@export var world_seed := FIRST_ISLAND
 ## Tests point this at their own file.
 @export var save_key := Config.SAVE_KEY
 
@@ -74,6 +78,7 @@ var _live_nodes: Dictionary = {}
 var _live_loot: Dictionary = {}
 var _autosave := Config.AUTOSAVE_INTERVAL
 var _grass := Grass.new()
+var scenery := Scenery.new()
 var _light: SkyLight
 
 ## 0..1 (0.25 = noon, 0.5 = sunset). The day length and the start time are
@@ -92,12 +97,16 @@ func _ready() -> void:
 		save_key = chosen_key
 	difficulty = chosen_difficulty
 	look = chosen_look
+	if chosen_seed > 0:
+		world_seed = chosen_seed
 	var saved := SaveSystem.read(save_key) if continue_saved else {}
 	continue_saved = false
 	Inventory.reset()
 	SlotInventory.clock = 0.0
 	if not saved.is_empty():
 		WorldSave.prepare(self, saved)
+	terrain.build(Terrain.FIRST_SEED if world_seed == FIRST_ISLAND else world_seed)
+	add_child(scenery)
 	_rng.seed = world_seed
 	_light = SkyLight.new(sun, world_env.environment)
 	player.place_at(Vector3(Story.START.x, terrain.height_at(Story.START.x, Story.START.y) + 0.2, Story.START.y))
@@ -130,6 +139,8 @@ func _ready() -> void:
 	GameEvents.notify_goal(story.journal)
 	_tick_day_night(0.0)
 	GameEvents.notify_day(day)
+	_fit_shadows()
+	Settings.changed.connect(_fit_shadows)
 	BrowserStore.on_leaving(save_game)
 
 
@@ -199,6 +210,7 @@ func add_piece(entry: Dictionary, tier := "Twig", saved := {}) -> Node3D:
 	piece.world = self
 	piece.set_meta("structure", "Piece")
 	add_child(piece)
+	scenery.add(piece, piece.body_mesh, Scenery.HOUSE_PART)
 	if saved.has("health"):
 		piece.set_tier(tier, saved["health"])
 	if saved.get("open", false) == true:
@@ -484,6 +496,7 @@ func _place_node(id: int) -> void:
 	node.rotation.y = spot["turn"]
 	node.scale = Vector3.ONE * spot["size"]
 	add_child(node)
+	scenery.add(node, node.mesh_root.get_child(0))
 	_live_nodes[id] = node
 
 
@@ -526,10 +539,18 @@ func _place_loot(id: int) -> void:
 	pickup.item_id = _loot_spots[id]["item"]
 	pickup.position = _loot_spots[id]["pos"]
 	add_child(pickup)
+	scenery.add(pickup)
 	_live_loot[id] = pickup
 
 
 # --- day and night ---
+
+## The shadows are half of all drawing: a phone gets one near layer, not four.
+func _fit_shadows() -> void:
+	sun.directional_shadow_mode = {"low": DirectionalLight3D.SHADOW_ORTHOGONAL,
+			"medium": DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, "high": DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS}[Settings.quality]
+	sun.directional_shadow_max_distance = {"low": 32.0, "medium": 60.0, "high": 90.0}[Settings.quality]
+
 
 ## The cold part of the night — the same window as DayNight.isNight in the JS game.
 func is_night() -> bool:
@@ -541,6 +562,7 @@ func _tick_day_night(delta: float) -> void:
 	if _time_of_day >= 1.0:
 		_time_of_day -= 1.0
 		day += 1
+		GameEvents.notify_deed("survive:night")
 		GameEvents.notify_day(day)
 		_daily_upkeep()
 	var day_light := _light.paint(_time_of_day, weather.light, weather.grey)
@@ -561,12 +583,21 @@ func _play_background(day_light: float) -> void:
 	Sound.background("fire", 0.6 if fire_near(player.global_position, 7.0) != null else 0.0)
 
 
+## Until the morning, or until the horn of the raiders wakes the player.
+func sleep() -> void:
+	if wildlife.raid_is_coming():
+		_sleep_until(Wildlife.RAID_TIME + 0.001, tr("أيقظك بوق الغزاة! دافع عن بيتك"))
+	else:
+		_sleep_until(MORNING, tr("نمت حتى الصباح"))
+
+
 ## The night passes in one moment; the body still gets hungry and thirsty.
-func sleep_until(time: float) -> void:
+func _sleep_until(time: float, news: String) -> void:
+	var part := (time - _time_of_day) / (MORNING - 0.5)
 	_time_of_day = time
 	wildlife.clear()
-	player.hunger = maxf(5.0, player.hunger - 15.0)
-	player.thirst = maxf(5.0, player.thirst - 20.0)
+	player.hunger = maxf(5.0, player.hunger - 15.0 * part)
+	player.thirst = maxf(5.0, player.thirst - 20.0 * part)
 	player.stamina = 100.0
-	GameEvents.show_message(tr("نمت حتى الصباح"))
+	GameEvents.show_message(news)
 	save_game()

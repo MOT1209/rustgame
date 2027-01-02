@@ -5,6 +5,9 @@ extends StaticBody3D
 
 const Items := preload("res://scripts/core/items.gd")
 const LIGHT_REACH := 11.0
+const FIRST_FUEL := 240.0  # seconds a new fire burns by itself
+const WOOD_BURNS := 8.0  # seconds: a whole night takes 40
+const KINDLING := 20  # the wood that one press puts into a cold fire
 
 var id := ""
 var def: Dictionary = {}
@@ -15,6 +18,8 @@ var storage: SlotInventory
 ## Only for those that make something.
 var processor: Processor
 var world: Node3D
+## Seconds until a fire needs the next piece of wood.
+var fuel := FIRST_FUEL
 
 var _light: OmniLight3D
 var _flames: Array[Node] = []
@@ -75,17 +80,53 @@ func _add_light() -> void:
 
 func _process(delta: float) -> void:
 	_time += delta
-	if processor != null:
+	if def.has("fire"):
+		_burn(delta)
+	if processor != null and is_lit():
 		processor.tick(delta, world.weather.raining)
 	if _light != null:
-		var on: bool = def.has("fire") or not processor.current.is_empty()
+		var on: bool = is_lit() if def.has("fire") else not processor.current.is_empty()
 		_light.visible = on
 		_light.light_energy = 2.0 + 0.5 * sin(_time * 9.0) + 0.25 * sin(_time * 23.0)
 		for i in _flames.size():
 			_flames[i].visible = on
 			_flames[i].scale = Vector3(1, 1.0 + 0.16 * sin(_time * 11.0 + i), 1)
-	if def.has("heals") and _distance_to_player() <= def["heals"][0]:
+	if def.has("heals") and is_lit() and _distance_to_player() <= def["heals"][0] and not world.player.is_starving():
 		world.player.heal(def["heals"][1] * delta)
+
+
+## Everything but a fire without wood.
+func is_lit() -> bool:
+	return not def.has("fire") or fuel > 0.0
+
+
+## Cold fires leave the group: they neither warm nor keep the wolves away.
+func _burn(delta: float) -> void:
+	if fuel > 0.0:
+		fuel -= delta
+	while fuel <= 0.0 and storage.remove("wood", 1) > 0:
+		fuel += WOOD_BURNS
+	if is_lit() != is_in_group("bonfire"):
+		if is_lit():
+			add_to_group("bonfire")
+		else:
+			fuel = 0.0
+			remove_from_group("bonfire")
+			if _distance_to_player() < LIGHT_REACH:
+				GameEvents.show_message(tr("انطفأت النار! ضع فيها خشبًا"))
+
+
+## One press puts wood from the bag into a cold fire.
+func _light_again() -> bool:
+	if is_lit() or not Inventory.has("wood"):
+		return false
+	var wood := mini(KINDLING, mini(Inventory.count("wood"), storage.room_for("wood")))
+	if wood <= 0:
+		return false
+	Inventory.consume("wood", wood)
+	storage.add("wood", wood)
+	Sound.play("click")
+	return true
 
 
 func _distance_to_player() -> float:
@@ -100,6 +141,11 @@ func title() -> String:
 
 ## The text at the crosshair ("" = nothing to interact with).
 func prompt() -> String:
+	if not is_lit() and Inventory.has("wood"):
+		return tr("أشعلها بالخشب")
+	if def.has("fire"):
+		var left := ceili((maxf(fuel, 0.0) + storage.count("wood") * WOOD_BURNS) / 60.0)
+		return tr("افتح: %s") % title() + " — " + (tr("تشتعل %d د") % left if left > 0 else tr("منطفئة"))
 	if storage != null:
 		return tr("افتح: %s") % title()
 	if def.get("use", "") == "craft":
@@ -110,6 +156,8 @@ func prompt() -> String:
 
 
 func interact() -> void:
+	if _light_again():
+		return
 	if storage != null:
 		GameEvents.open_storage(self)
 	elif def.get("use", "") == "craft":
@@ -159,11 +207,14 @@ func save_data() -> Dictionary:
 		data["items"] = storage.to_array()
 	if processor != null:
 		data["elapsed"] = processor.elapsed
+	if def.has("fire"):
+		data["fuel"] = fuel
 	return data
 
 
 func load_data(saved: Dictionary) -> void:
 	health = clampf(float(saved.get("health", max_health)), 1.0, max_health)
+	fuel = clampf(float(saved.get("fuel", FIRST_FUEL)), 0.0, FIRST_FUEL)
 	if storage != null and saved.get("items") is Array:
 		storage.load_array(saved["items"])
 	if processor != null:

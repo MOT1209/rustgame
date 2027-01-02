@@ -80,11 +80,6 @@ func _ready() -> void:
 	add_child(PadCursor.new())
 	touch = _is_phone()
 	load_file()
-	if _is_phone():
-		# Phone screens have far more pixels than a phone can draw smoothly in 3D.
-		# The buttons and texts stay sharp.
-		var size := DisplayServer.screen_get_size()
-		get_viewport().scaling_3d_scale = clampf(800.0 / mini(size.x, size.y), 0.5, 1.0)
 
 
 ## The back button of a phone does what Esc does; in the main menu it leaves the game.

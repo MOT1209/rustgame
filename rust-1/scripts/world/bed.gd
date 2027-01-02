@@ -1,7 +1,6 @@
 extends Fixture
 ## Where the player wakes up after dying. At night one can sleep until morning.
 
-const MORNING := 0.995  # just before sunrise, so the new day starts by itself
 const DANGER := 25.0
 
 
@@ -16,4 +15,4 @@ func interact() -> void:
 	elif world.wildlife.danger_near(global_position, DANGER):
 		GameEvents.show_message(tr("لا يمكنك النوم والخطر قريب!"))
 	else:
-		world.sleep_until(MORNING)
+		world.sleep()

@@ -129,9 +129,24 @@ func record(deed: String, amount: int) -> void:
 		match done:
 			"job":
 				GameEvents.show_message(tr("أنجزت المهمة! عد إلى التاجر لتأخذ مكافأتك"))
+			"later":
+				var reward := journal.finish_later()
+				give(reward)
+				GameEvents.show_message(tr("أحسنت! المكافأة: %s") % Texts.cost(reward))
 			"part":
 				GameEvents.show_message(tr("وجدت قطعة من الراديو! (%d من %d)") % [journal.parts.size(), Journal.PARTS.size()])
 	GameEvents.notify_goal(journal)
+
+
+## A reward. What does not fit lies in a bag at the player's feet.
+func give(reward: Dictionary) -> void:
+	var rest := []
+	for id in reward:
+		var left: int = reward[id] - Inventory.add_up_to(id, reward[id])
+		if left > 0:
+			rest.append({"id": id, "count": left})
+	if not rest.is_empty():
+		world.add_structure("Bag", world.player.global_position, 0.0, {"items": rest})
 
 
 ## The tower calls for help: the game is won, but one can play on.

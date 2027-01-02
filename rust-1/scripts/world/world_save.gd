@@ -89,8 +89,6 @@ static func restore(world: Node, data: Dictionary) -> void:
 	for entry in data["buildings"]["structures"]:
 		if entry is Dictionary:
 			_restore_structure(world, entry)
-	if extra.get("night") is Dictionary:
-		world.wildlife.load_night(extra["night"])
 	var player: Node3D = world.player
 	for key in STATS:
 		player.set(key, float(data["player"]["stats"][key]))
@@ -102,6 +100,8 @@ static func restore(world: Node, data: Dictionary) -> void:
 	player.rotation.y = float(data["player"]["rotation"]["y"])
 	player.choose(clampi(int(extra.get("belt", 0)), -1, Inventory.BELT - 1))
 	player.refresh_hud()
+	if extra.get("night") is Dictionary:
+		world.wildlife.load_night(extra["night"])
 
 
 static func _restore_story(world: Node, extra: Dictionary) -> void:

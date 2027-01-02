@@ -1,6 +1,7 @@
 extends Node3D
 ## The island: beach, grassland, mountains, snow, swamp and dry land, with a
-## ring road. The same seed always gives the same island.
+## ring road. The same seed always gives the same island; the places of the
+## story are always where they are, the land around them is not.
 
 const TERRAIN_SHADER := preload("res://shaders/terrain.gdshader")
 const WATER_SHADER := preload("res://shaders/water.gdshader")
@@ -13,9 +14,9 @@ const ROAD_RADIUS := 68.0
 const ROAD_WOBBLE := 6.0
 const ROAD_HEIGHT := 2.6
 
-const SNOW_CENTER := Vector2(-66, -70)
-const SWAMP_CENTER := Vector2(-72, 52)
-const DRY_CENTER := Vector2(82, -56)
+## Where snow, swamp and dry land lie. A seed shuffles them.
+const REGIONS: Array[Vector2] = [Vector2(-66, -70), Vector2(-72, 52), Vector2(82, -56)]
+const FIRST_SEED := 1337
 
 const GRASS := Color(0.41, 0.55, 0.25)
 const SNOW := Color(0.80, 0.86, 0.93)
@@ -35,22 +36,59 @@ const CLEARINGS := {
 	Vector2(-86, -2): 13.0,  # the laboratory
 }
 
-@export var seed_value := 1337
-
 var water_material: ShaderMaterial
+var snow_center := REGIONS[0]
+var swamp_center := REGIONS[1]
+var dry_center := REGIONS[2]
 
 var _noise := FastNoiseLite.new()
 var _heights := PackedFloat32Array()
 
 
-func _ready() -> void:
+func _init() -> void:
 	_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	_noise.fractal_type = FastNoiseLite.FRACTAL_FBM
 	_noise.fractal_octaves = 3
 	_noise.frequency = 0.011
-	_noise.seed = seed_value
+
+
+## Call this once, before anything asks for the ground.
+func build(seed_value: int) -> void:
+	_choose(seed_value)
 	_build_ground()
 	_build_water()
+
+
+func _choose(seed_value: int) -> void:
+	_noise.seed = seed_value
+	var spots := REGIONS.duplicate()
+	if seed_value != FIRST_SEED:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = seed_value
+		for i in [2, 1]:
+			var j := rng.randi_range(0, i)
+			var other: Vector2 = spots[j]
+			spots[j] = spots[i]
+			spots[i] = other
+	snow_center = spots[0]
+	swamp_center = spots[1]
+	dry_center = spots[2]
+
+
+## A random island whose beach is neither under water nor a cliff at the wreck.
+static func random_seed(places: Array[Vector2]) -> int:
+	var land := new()
+	var found := FIRST_SEED
+	for attempt in 200:
+		var s := randi_range(1, 999999)
+		land._choose(s)
+		if places.all(func(at: Vector2) -> bool:
+				var h: float = land._shape(at.x, at.y)
+				return h > 1.3 and h < 4.5):
+			found = s
+			break
+	land.free()
+	return found
 
 
 # --- the shape ---
@@ -65,11 +103,11 @@ static func _weight(x: float, z: float, center: Vector2, radius: float) -> float
 
 ## "snow", "swamp", "dry" or "grass".
 func biome_at(x: float, z: float) -> String:
-	if _weight(x, z, SNOW_CENTER, 62.0) > 0.5:
+	if _weight(x, z, snow_center, 62.0) > 0.5:
 		return "snow"
-	if _weight(x, z, SWAMP_CENTER, 46.0) > 0.5:
+	if _weight(x, z, swamp_center, 46.0) > 0.5:
 		return "swamp"
-	if _weight(x, z, DRY_CENTER, 56.0) > 0.5:
+	if _weight(x, z, dry_center, 56.0) > 0.5:
 		return "dry"
 	return "grass"
 
@@ -82,11 +120,11 @@ func _raw_height(x: float, z: float) -> float:
 	h += land * (1.4 + 3.2 * absf(_noise.get_noise_2d(x * 2.0 + 300.0, z * 2.0)))
 	# Mountains.
 	var ridge := 1.0 - absf(_noise.get_noise_2d(x * 1.7 - 500.0, z * 1.7)) * 1.6
-	h += 30.0 * pow(_weight(x, z, SNOW_CENTER, 52.0), 1.4) * maxf(ridge, 0.0) * land
-	h += 11.0 * _weight(x, z, DRY_CENTER, 34.0) * maxf(ridge, 0.0) * land
+	h += 30.0 * pow(_weight(x, z, snow_center, 52.0), 1.4) * maxf(ridge, 0.0) * land
+	h += 11.0 * _weight(x, z, dry_center, 34.0) * maxf(ridge, 0.0) * land
 	# The swamp lies at sea level and is full of ponds.
 	var pond := 0.7 + 3.4 * _noise.get_noise_2d(x * 4.0, z * 4.0 + 900.0)
-	return lerpf(h, minf(h, pond), _weight(x, z, SWAMP_CENTER, 46.0) * land)
+	return lerpf(h, minf(h, pond), _weight(x, z, swamp_center, 46.0) * land)
 
 
 func _shape(x: float, z: float) -> float:
@@ -129,9 +167,9 @@ func slope_at(x: float, z: float) -> float:
 
 func color_at(x: float, z: float, h: float) -> Color:
 	var c := GRASS
-	c = c.lerp(DRY, _weight(x, z, DRY_CENTER, 56.0))
-	c = c.lerp(SWAMP, _weight(x, z, SWAMP_CENTER, 50.0))
-	return c.lerp(SNOW, maxf(_weight(x, z, SNOW_CENTER, 62.0), smoothstep(13.0, 17.0, h)))
+	c = c.lerp(DRY, _weight(x, z, dry_center, 56.0))
+	c = c.lerp(SWAMP, _weight(x, z, swamp_center, 50.0))
+	return c.lerp(SNOW, maxf(_weight(x, z, snow_center, 62.0), smoothstep(13.0, 17.0, h)))
 
 
 # --- the meshes ---
@@ -150,7 +188,7 @@ func _build_ground() -> void:
 			verts.append(Vector3(x, h, z))
 			var ground_color := color_at(x, z, h)
 			# The alpha tells the shader where the shore is sand, not mud.
-			ground_color.a = 1.0 - _weight(x, z, SWAMP_CENTER, 50.0)
+			ground_color.a = 1.0 - _weight(x, z, swamp_center, 50.0)
 			colors.append(ground_color)
 	var normals := PackedVector3Array()
 	for iz in row:

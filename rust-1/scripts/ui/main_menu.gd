@@ -8,6 +8,8 @@ const SettingsMenu := preload("res://scripts/ui/settings_menu.gd")
 const World := preload("res://scripts/world/world.gd")
 const LookMenu := preload("res://scripts/ui/look_menu.gd")
 const SLOTS := 3
+const TALL := 84.0  # the big buttons; as wide as a thumb on a phone
+const ROW := 74.0
 
 ## Tests point this at their own file. The first save has this name, the others _2 and _3.
 @export var save_key := SurvivalConfig.SAVE_KEY
@@ -35,6 +37,9 @@ func _ready() -> void:
 	_paint(continue_button, UiKit.GOOD)
 	for button: Button in [start_button, %ControlsButton, %SettingsButton, %LanguageButton]:
 		_paint(button, UiKit.PANEL)
+	for button: Button in [continue_button, start_button]:
+		button.custom_minimum_size.y = TALL
+	%ControlsButton.custom_minimum_size.y = ROW
 	Controls.changed.connect(_write_hints)
 	Settings.changed.connect(_refresh)
 	_write_hints()
@@ -108,7 +113,8 @@ func _fill_row(row: HBoxContainer, options: Array, chosen: Variant, text: Callab
 		button.text = text.call(option)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_paint(button, UiKit.ACCENT if option == chosen else UiKit.PANEL)
-		button.add_theme_font_size_override("font_size", 17)
+		button.add_theme_font_size_override("font_size", 19)
+		button.custom_minimum_size.y = ROW
 		button.pressed.connect(action.bind(option))
 		row.add_child(button)
 
@@ -145,6 +151,7 @@ func _on_start_pressed() -> void:
 
 func _start_new(look: Dictionary) -> void:
 	World.chosen_look = look
+	World.chosen_seed = World.Terrain.random_seed([Story.START, Story.WRECK])
 	SaveSystem.erase(key_of(slot))
 	_enter(false)
 

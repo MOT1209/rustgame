@@ -15,6 +15,10 @@ const EYE_HEIGHT := 1.66
 const THIRD_PERSON_OFFSET := Vector3(0.65, 0.35, 3.8)
 const SWIM_DEPTH := 1.15  # the feet hang this far below the sea level (y = 0)
 const LAB_DOSE := 3.0  # radiation per second, on top of the common rule
+const DOSE_FADES := 1.5  # per second outside, on top of the common rule
+const SICK_FROM := 25.0  # from this dose on it hurts, more with every step
+const SICK_DAMAGE := 8.0  # health per second at the full dose
+const SYRINGE_CLEANS := 50.0
 const MAP_RADIUS := 168.0
 const WORLD_FLOOR := -50.0  # below this the player has left the map
 
@@ -277,8 +281,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_released("attack"):
 		_attacking = false
 		combat.release()
-	# A finger also sends mouse events; TouchControls already handles it.
-	if input_locked or (event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION):
+	# A finger also sends mouse events, in a phone browser even real ones;
+	# TouchControls already handles it.
+	if input_locked or (event is InputEventMouse and (Controls.touch or event.device == InputEvent.DEVICE_ID_EMULATION)):
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		if builder.wheel.visible:
@@ -385,6 +390,10 @@ func _apply_stats(stats: Dictionary) -> void:
 	radiation = stats["radiation"]
 	bleeding = stats["bleeding"]
 
+## Too hungry or too thirsty to get well at a fire.
+func is_starving() -> bool:
+	return hunger < Config.HUNGER_HUNGRY or thirst < Config.THIRST_THIRSTY
+
 ## True when the player stands near a bonfire (the fire warms them up).
 func _is_near_fire() -> bool:
 	for node in get_tree().get_nodes_in_group("bonfire"):
@@ -422,6 +431,10 @@ func _tick_survival(delta: float) -> void:
 	})
 	if poisoned:
 		stats["radiation"] = minf(Config.MAX_RADIATION, stats["radiation"] + LAB_DOSE * delta)
+	else:
+		stats["radiation"] = maxf(0.0, stats["radiation"] - DOSE_FADES * delta)
+	if stats["radiation"] > SICK_FROM:
+		Damage.apply_damage(stats, SICK_DAMAGE * inverse_lerp(SICK_FROM, Config.MAX_RADIATION, stats["radiation"]) * delta, Damage.Type.RADIATION)
 
 	# The stamina rules come from the same port (js/player/stamina.ts).
 	Stamina.update(stats, delta, {
@@ -538,11 +551,12 @@ func _apply_fall_damage() -> void:
 	_was_on_floor = is_on_floor()
 
 func _use_heal(only := "") -> void:
-	if health >= MAX_HEALTH and bleeding <= 0.0:
+	if health >= MAX_HEALTH and bleeding <= 0.0 and radiation < 1.0:
 		GameEvents.show_message("صحتك كاملة")
 		return
 	if only != "bandage" and Inventory.consume("syringe"):
 		heal(50.0)
+		radiation = maxf(0.0, radiation - SYRINGE_CLEANS)
 		Sound.play("craft")
 		GameEvents.show_message("استخدمت الحقنة: +50 صحة")
 	elif only != "syringe" and Inventory.consume("bandage"):

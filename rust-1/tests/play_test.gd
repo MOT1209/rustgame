@@ -1017,6 +1017,12 @@ func _test_touch() -> void:
 	await _slide(1, Vector2(1000, 250), Vector2(100, 0))
 	_check(absf(angle_difference(turn, _player.rotation.y)) > 0.2 and _player.stick.length() > 0.9, "the other finger looks around")
 	await _finger(1, Vector2(1000, 250), false)
+	# The browser of a phone sends mouse events as well.
+	var mouse := InputEventMouseMotion.new()
+	mouse.relative = Vector2(0, -200)
+	var pitch: float = _player.camera_pivot.rotation.x
+	_player._unhandled_input(mouse)
+	_check(_player.camera_pivot.rotation.x == pitch, "the mouse events of a finger do not turn the head")
 	await _finger(0, home, false)
 	await _frames(20)
 	_check(Vector2(_player.velocity.x, _player.velocity.z).length() < 0.2 and not Input.is_action_pressed("sprint"), "without the thumb the player stops")
