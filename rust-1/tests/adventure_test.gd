@@ -38,6 +38,7 @@ func _tests() -> void:
 	await _test_trader()
 	await _test_story()
 	await _test_scenery()
+	await _test_settings()
 	await _test_save()
 
 
@@ -448,6 +449,41 @@ func _test_sickness() -> void:
 	_heal()
 	await _frames(5)
 	_no_errors("the radiation")
+
+
+## Difficulty and controls are in the settings, for this game and for new ones.
+func _test_settings() -> void:
+	var settings: Node = root.get_node("Settings")
+	var before: String = settings.difficulty
+	var file: String = settings.path
+	settings.path = "user://test_settings_adventure.cfg"
+	var menu: CanvasLayer = load("res://scripts/ui/settings_menu.gd").new()
+	menu.world = _world
+	_world.add_child(menu)
+	_click_text(menu, "سهل")
+	_check(_world.difficulty == "easy" and settings.difficulty == before, "the difficulty of the running game changes")
+	menu.world = null
+	_click_text(menu, "صعب")
+	_check(settings.difficulty == "hard" and _world.difficulty == "easy", "in the main menu it is for new games")
+	settings.difficulty = before
+	settings.load_file()
+	_check(settings.difficulty == "hard", "and it is remembered")
+	_click_text(menu, "خصّص تحكمك")
+	_check(menu.find_children("*", "CanvasLayer", true, false).size() == 1, "the controls open from the settings")
+	menu.free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(settings.path))
+	settings.path = file
+	settings.difficulty = before
+	_world.difficulty = "normal"
+	_no_errors("the settings")
+
+
+func _click_text(menu: Node, text: String) -> void:
+	for button: Button in menu.find_children("*", "Button", true, false):
+		var words: Array = [button.text] + button.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
+		if text in words and not button.is_queued_for_deletion():
+			button.pressed.emit()
+			return
 
 
 ## Far trees are drawn together and near ones are not.

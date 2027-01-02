@@ -491,5 +491,9 @@
 	"زعيم جديد يقود الغزاة ليلًا. اهزمه": "A new chief leads the night raids. Defeat him",
 	"رقِّ 5 قطع من بيتك إلى المعدن": "Upgrade 5 pieces of your house to metal",
 	"انجُ 5 ليالٍ أخرى": "Survive 5 more nights",
-	"أحسنت! المكافأة: %s": "Well done! Reward: %s"
+	"أحسنت! المكافأة: %s": "Well done! Reward: %s",
+	"مستوى الصعوبة": "Difficulty",
+	"التحكم": "Controls",
+	"الصعوبة هنا للألعاب الجديدة. لتغييرها في لعبة محفوظة افتح الإعدادات أثناء اللعب.": "This difficulty is for new games. To change a saved game, open the settings while playing.",
+	"تتغير الصعوبة في هذه اللعبة فورًا.": "The difficulty of this game changes at once."
 }

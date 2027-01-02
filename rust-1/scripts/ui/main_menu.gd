@@ -1,9 +1,8 @@
 extends Control
-## Main menu: three saves, continue or start a new game, how hard it is,
-## and who the player wants to be.
+## Main menu: three saves, continue or start a new game, the settings, and
+## who the player wants to be.
 
 const WORLD_SCENE := "res://scenes/world/world.tscn"
-const ControlsMenu := preload("res://scripts/ui/controls_menu.gd")
 const SettingsMenu := preload("res://scripts/ui/settings_menu.gd")
 const World := preload("res://scripts/world/world.gd")
 const LookMenu := preload("res://scripts/ui/look_menu.gd")
@@ -15,7 +14,6 @@ const ROW := 74.0
 @export var save_key := SurvivalConfig.SAVE_KEY
 
 var slot := 0
-var difficulty := "normal"
 
 var _has_save := false
 var _sure := false
@@ -31,15 +29,14 @@ func _ready() -> void:
 	Sound.background("music_day", 0.5)
 	continue_button.pressed.connect(_on_continue_pressed)
 	start_button.pressed.connect(_on_start_pressed)
-	%ControlsButton.pressed.connect(func() -> void: ControlsMenu.open_in(self))
 	%SettingsButton.pressed.connect(func() -> void: add_child(SettingsMenu.new()))
 	%LanguageButton.pressed.connect(func() -> void: Settings.put("language", "en" if Settings.language == "ar" else "ar"))
 	_paint(continue_button, UiKit.GOOD)
-	for button: Button in [start_button, %ControlsButton, %SettingsButton, %LanguageButton]:
+	for button: Button in [start_button, %SettingsButton, %LanguageButton]:
 		_paint(button, UiKit.PANEL)
 	for button: Button in [continue_button, start_button]:
 		button.custom_minimum_size.y = TALL
-	%ControlsButton.custom_minimum_size.y = ROW
+	%SettingsButton.custom_minimum_size.y = ROW
 	Controls.changed.connect(_write_hints)
 	Settings.changed.connect(_refresh)
 	_write_hints()
@@ -85,8 +82,6 @@ func _refresh() -> void:
 		continue_button.text = tr("متابعة — اليوم %d") % int(save["world"]["day"])
 	start_button.text = "لعبة جديدة" if _has_save else "ابدأ اللعب"
 	_fill_row(%Slots, range(SLOTS), slot, func(i: int) -> String: return tr("الحفظ %d") % (i + 1), _choose_slot)
-	_fill_row(%Difficulty, Creatures.DIFFICULTY.keys(), difficulty,
-			func(id: String) -> String: return Creatures.DIFFICULTY[id]["name"], _on_difficulty)
 	%LanguageButton.text = "English" if Settings.language == "ar" else "العربية"
 
 
@@ -117,11 +112,6 @@ func _fill_row(row: HBoxContainer, options: Array, chosen: Variant, text: Callab
 		button.custom_minimum_size.y = ROW
 		button.pressed.connect(action.bind(option))
 		row.add_child(button)
-
-
-func _on_difficulty(id: String) -> void:
-	difficulty = id
-	_refresh()
 
 
 ## The most important keys, as the player has set them.
@@ -159,6 +149,6 @@ func _start_new(look: Dictionary) -> void:
 func _enter(continued: bool) -> void:
 	World.continue_saved = continued
 	World.chosen_key = key_of(slot)
-	World.chosen_difficulty = difficulty
+	World.chosen_difficulty = Settings.difficulty
 	Sound.silence()
 	get_tree().change_scene_to_file(WORLD_SCENE)

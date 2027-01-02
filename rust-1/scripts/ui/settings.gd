@@ -1,5 +1,5 @@
 extends Node
-## Sound, picture and language. Kept in their own file, like the controls.
+## Sound, picture, language and how hard a new game is. Kept in their own file, like the controls.
 
 signal changed
 
@@ -15,6 +15,7 @@ var sound := 0.8
 var music := 0.6
 var quality := "high"
 var language := "ar"
+var difficulty := "normal"
 
 
 func _ready() -> void:
@@ -65,7 +66,7 @@ func grass_part() -> float:
 
 func save_file() -> void:
 	var file := ConfigFile.new()
-	for entry in ["sound", "music", "quality", "language"]:
+	for entry in ["sound", "music", "quality", "language", "difficulty"]:
 		file.set_value("settings", entry, get(entry))
 	if file.save(path) != OK:
 		push_warning("the settings could not be saved")
@@ -82,4 +83,6 @@ func load_file() -> void:
 			quality = file.get_value("settings", "quality")
 		if LANGUAGES.has(file.get_value("settings", "language", "")):
 			language = file.get_value("settings", "language")
+		if Creatures.DIFFICULTY.has(file.get_value("settings", "difficulty", "")):
+			difficulty = file.get_value("settings", "difficulty")
 	apply()

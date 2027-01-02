@@ -1,8 +1,13 @@
 extends CanvasLayer
-## Sound, picture and language. Opened from both menus.
+## Sound, picture, language, difficulty and the way to the controls. Opened
+## from both menus.
 
-const SIZE := Vector2(760, 470)
+const ControlsMenu := preload("res://scripts/ui/controls_menu.gd")
+const SIZE := Vector2(760, 630)
 const QUALITY := {"low": "خفيفة وسريعة", "medium": "متوسطة", "high": "عالية"}
+
+## The running game, whose difficulty changes at once. Null in the main menu.
+var world: Node
 
 var _root: Control
 
@@ -28,11 +33,19 @@ func _draw() -> void:
 	_root = UiKit.panel(UiKit.anchor(self, 0.5, 0.5), Rect2(-SIZE * 0.5, SIZE), UiKit.style(UiKit.PANEL, 20, UiKit.LINE, 2))
 	UiKit.label(_root, "الإعدادات", Rect2(430, 14, 300, 54), 30, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
 	UiKit.button(_root, Rect2(20, 16, 110, 50), UiKit.style(UiKit.ACCENT, 14), queue_free, "تم", 20, UiKit.INK)
-	_slider("الأصوات", 96, "sound")
-	_slider("الموسيقى", 164, "music")
-	_choice("جودة الصورة", 246, "quality", QUALITY)
-	_choice("اللغة / Language", 326, "language", Settings.LANGUAGES)
-	UiKit.label(_root, "إذا كانت اللعبة بطيئة فاختر الصورة الخفيفة.", Rect2(20, 406, 720, 40), 16, UiKit.SOFT)
+	_slider("الأصوات", 88, "sound")
+	_slider("الموسيقى", 154, "music")
+	_choice("جودة الصورة", 220, Settings.quality, QUALITY, _put.bind("quality"))
+	_choice("اللغة / Language", 286, Settings.language, Settings.LANGUAGES, _put.bind("language"))
+	var levels := {}
+	for id in Creatures.DIFFICULTY:
+		levels[id] = Creatures.DIFFICULTY[id]["name"]
+	_choice("مستوى الصعوبة", 352, Settings.difficulty if world == null else world.difficulty, levels, _put_difficulty)
+	_row("التحكم", 418)
+	UiKit.button(_root, Rect2(30, 425, 472, 44), UiKit.style(Color(1, 1, 1, 0.12), 12), func() -> void: ControlsMenu.open_in(self), "خصّص تحكمك", 17)
+	var note := tr("إذا كانت اللعبة بطيئة فاختر الصورة الخفيفة.") + "\n" \
+			+ tr("الصعوبة هنا للألعاب الجديدة. لتغييرها في لعبة محفوظة افتح الإعدادات أثناء اللعب." if world == null else "تتغير الصعوبة في هذه اللعبة فورًا.")
+	UiKit.label(_root, note, Rect2(20, 500, 720, 100), 16, UiKit.SOFT)
 
 
 func _row(text: String, y: float) -> void:
@@ -54,17 +67,29 @@ func _slider(text: String, y: float, entry: String) -> void:
 	_root.add_child(slider)
 
 
-func _choice(text: String, y: float, entry: String, options: Dictionary) -> void:
+## action gets the id of the chosen option.
+func _choice(text: String, y: float, chosen: String, options: Dictionary, action: Callable) -> void:
 	_row(text, y)
 	var wide := 480.0 / options.size()
 	var i := 0
 	for id in options:
-		var on: bool = Settings.get(entry) == id
+		var on: bool = chosen == id
 		UiKit.button(_root, Rect2(30 + i * wide, y + 7, wide - 8, 44), UiKit.style(UiKit.ACCENT if on else Color(1, 1, 1, 0.12), 12),
-				_on_choice.bind(entry, id), options[id], 17, UiKit.INK if on else Color.WHITE)
+				_on_choice.bind(action, id), options[id], 17, UiKit.INK if on else Color.WHITE)
 		i += 1
 
 
-func _on_choice(entry: String, id: String) -> void:
-	Settings.put(entry, id)
+func _on_choice(action: Callable, id: String) -> void:
+	action.call(id)
 	_draw()
+
+
+func _put(id: String, entry: String) -> void:
+	Settings.put(entry, id)
+
+
+func _put_difficulty(id: String) -> void:
+	if world == null:
+		Settings.put("difficulty", id)
+	else:
+		world.difficulty = id
