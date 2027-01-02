@@ -160,6 +160,28 @@ func _plan_free(hit: Dictionary) -> void:
 	plan = {"spot": spot, "at": Transform3D(Basis(Vector3.UP, _angle()), spot + Vector3(0, size.y * 0.5, 0))}
 	if spot.y < 0.3:
 		reason = "لا يمكن البناء في الماء"
+		return
+	reason = world.reserved_reason(Vector2(spot.x, spot.z))
+	if reason.is_empty() and _is_taken(spot, size):
+		reason = "المكان مشغول"
+
+
+## Would a thing of this size stand inside a wall, a tree or another thing?
+## The ground itself does not count, nor what is lower than a hand.
+func _is_taken(spot: Vector3, size: Vector3) -> bool:
+	var box := BoxShape3D.new()
+	# A little smaller than the thing, so that neighbours may touch; long
+	# fences also overlap at their ends and corners.
+	box.size = Vector3(maxf(size.x - (0.8 if size.x > 3.5 else 0.15), 0.1), maxf(size.y - 0.2, 0.2), maxf(size.z - 0.15, 0.1))
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = box
+	query.transform = Transform3D(Basis(Vector3.UP, _angle()), spot + Vector3(0, 0.2 + box.size.y * 0.5, 0))
+	query.collision_mask = 1 | 4 | 16
+	var skip: Array[RID] = [player.get_rid()]
+	for ground: CollisionObject3D in world.terrain.find_children("*", "StaticBody3D", true, false):
+		skip.append(ground.get_rid())
+	query.exclude = skip
+	return not get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 
 
 ## Free things turn with the player, plus the R key.

@@ -465,6 +465,18 @@ func set_home(pos: Vector3) -> void:
 	_spawn_pos = pos
 	GameEvents.show_message("ستعود إلى هذا السرير بعد الموت")
 
+## Where to wake up: the bed, as long as it stands, else the start.
+func _home() -> Vector3:
+	if not has_bed:
+		return _spawn_pos
+	for node: Node3D in get_tree().get_nodes_in_group("comfort"):
+		if node.kind == "bed" and not node.is_queued_for_deletion() \
+				and Vector2(node.global_position.x - _spawn_pos.x, node.global_position.z - _spawn_pos.z).length() < 1.0:
+			return node.global_position + Vector3(0, 0.6, 0)
+	has_bed = false
+	_spawn_pos = get_parent().start_spot()
+	return _spawn_pos
+
 func _tick_survival(delta: float) -> void:
 	# The verified tick (js/player/survival.ts): hunger, thirst, temperature,
 	# radiation, starvation/dehydration damage and natural regen.
@@ -574,7 +586,7 @@ func _die() -> void:
 	var lost := Inventory.take_all()
 	get_parent().drop_sack(global_position, lost)
 	GameEvents.show_message("لقد متّ. " + ("أغراضك في حقيبة حيث سقطت" if not lost.is_empty() else "عدت إلى نقطة البداية"))
-	global_position = _spawn_pos
+	global_position = _home()
 	velocity = Vector3.ZERO
 	_fall_speed = 0.0
 	# The same respawn values as the JS game (doRevive in js/game.js).

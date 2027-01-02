@@ -20,6 +20,9 @@ const MODEL_SIZE := 0.55  # the longest side, in metres
 @export var item_id := "food"
 @export var amount := 1
 var wear := 0
+## Just thrown away: not taken again until the player has walked off.
+var waits := false
+var _told := false
 
 var _base_y := 0.0
 var _time := 0.0
@@ -65,10 +68,19 @@ func _try_collect() -> void:
 	if player == null:
 		return
 	if global_position.distance_to(player.global_position) > COLLECT_RADIUS:
+		waits = false
+		_told = false
+		return
+	if waits:
 		return
 	if item_id == "backpack":
 		Inventory.grant_backpack()
 		queue_free()
+		return
+	if Inventory.room_for(item_id) < amount:
+		if not _told:
+			_told = true
+			GameEvents.show_message("الحقيبة ممتلئة!")
 		return
 	if Inventory.add(item_id, amount) if wear == 0 else Inventory.add_worn(item_id, wear):
 		Sfx.play("pickup")

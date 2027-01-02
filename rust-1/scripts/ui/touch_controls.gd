@@ -72,6 +72,8 @@ func _show_what_fits(player: Node) -> void:
 	var target: Node3D = player.builder.target()
 	var hammer := Inventory.has("hammer")
 	var word: String = target.prompt().get_slice(" ", 0) if target != null and target.has_method("prompt") else ""
+	if word.is_empty() and player.hand() == "spear":
+		word = "ارمِ"
 	for id in buttons:
 		var page: String = Controls.BUTTONS[id]["page"]
 		var fits := page == "both" or (page == "build") == building

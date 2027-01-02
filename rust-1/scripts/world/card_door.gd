@@ -59,6 +59,27 @@ func prompt() -> String:
 	return "إدخال %s" % NAMES[card] if powered else "وضع فيوز"
 
 
+func save_data() -> Dictionary:
+	return {"powered": powered, "left": open_left}
+
+
+func load_data(data: Variant) -> void:
+	if data is Dictionary:
+		powered = data.get("powered", false) == true
+		open_left = clampf(float(data.get("left", 0.0)), 0.0, OPEN_TIME)
+		if is_open():
+			_slide(true)
+		_show_lamp()
+
+
+## For a loaded game: open without a fuse and a card.
+func let_out() -> void:
+	if not is_open():
+		open_left = 60.0
+		_slide(true)
+		_show_lamp()
+
+
 func interact() -> void:
 	if is_open():
 		return

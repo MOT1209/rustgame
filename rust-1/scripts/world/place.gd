@@ -15,6 +15,7 @@ var kind := "relay"
 ## Everything that holds items, in a fixed order: crates first, then machines.
 var boxes: Array[Node3D] = []
 var door: Node3D
+var _back := AABB()  # the room behind the door
 var _guards: Array = []  # [place, creature or null, wait]
 
 @onready var world: Node3D = get_parent()
@@ -117,6 +118,7 @@ func _building(w: float, d: float, color: Color, trim: Color, card: String) -> v
 		lamp.light_color = Color(0.85, 0.95, 1.0) if kind == "lab" else Color(1.0, 0.88, 0.62)
 		lamp.add_to_group("far_light")
 		add_child(lamp)
+	_back = AABB(Vector3(-x, -0.5, 1.0), Vector3(w, h + 0.5, z - 1.0))
 	door = CardDoor.new()
 	door.card = card
 	door.position = Vector3(1.3, 0.15, 1.0)
@@ -186,6 +188,12 @@ func _process(delta: float) -> void:
 ## Only the laboratory is poisoned, and most of all behind its door.
 func is_radioactive(at: Vector3) -> bool:
 	return kind == "lab" and to_local(at).length() < 11.0 and absf(to_local(at).y) < 6.0
+
+
+## A save from before doors were remembered must not lock anybody in.
+func let_out(who: Node3D) -> void:
+	if door != null and _back.has_point(to_local(who.global_position)):
+		door.let_out()
 
 
 func save_data() -> Array:

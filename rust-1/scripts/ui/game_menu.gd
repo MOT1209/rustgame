@@ -341,6 +341,7 @@ func _draw_item(frame: Control) -> void:
 		UiKit.button(side, Rect2(26 + half, end - 138, half, 52), plain, _on_repair, "أصلحه", _f(17)).disabled = ToolRules.condition(item) >= 1.0
 	else:
 		UiKit.button(side, Rect2(26 + half, end - 138, half, 52), plain, _on_split, "قسّم النصف", _f(17)).disabled = item["count"] < 2
+	UiKit.button(side, Rect2(16, end - 202, wide, 52), plain, drop_picked, "ارمِه", _f(17))
 	var text := ""
 	if world.player.is_usable(id):
 		text = "استخدم"
@@ -482,6 +483,27 @@ func slot_dropped(from_inv: SlotInventory, from: int, to_inv: SlotInventory, to:
 func _on_split() -> void:
 	if Inventory.split_slot(_picked) == 0:
 		GameEvents.show_message("لا توجد خانة فارغة")
+	_dirty = true
+
+
+## Puts the whole stack on the ground in front of the player.
+func drop_picked() -> void:
+	var item := Inventory.bag().at(_picked).duplicate()
+	if item.is_empty():
+		return
+	Inventory.bag().take(_picked, item["count"])
+	Inventory.changed.emit()
+	var player: CharacterBody3D = world.player
+	var from := player.global_position + Vector3(0, 0.6, 0)
+	var ahead := from - player.global_basis.z * 1.2
+	# Not through a wall.
+	var hit := player.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, ahead, 5))
+	var at: Vector3 = ahead if hit.is_empty() else from
+	at.y = maxf(player.global_position.y, 0.0)
+	var pickup: Node3D = world.drop_item(item["id"], item["count"], int(item.get("wear", 0)), at)
+	pickup.waits = true
+	Sfx.play("place")
+	_picked = -1
 	_dirty = true
 
 

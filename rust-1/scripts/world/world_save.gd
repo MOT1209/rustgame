@@ -50,6 +50,8 @@ static func capture(world: Node) -> Dictionary:
 		"bed": player.has_bed,
 		"quests": world.quests.save_data(),
 		"places": _places(world),
+		"doors": _doors(world),
+		"dropped": _dropped(world),
 		"wear": Inventory.wear.to_array(),
 		"look": player.look,
 		"learned": Inventory.learned.keys(),
@@ -88,6 +90,17 @@ static func restore(world: Node, data: Dictionary) -> void:
 		for id in places:
 			if world.places.has(id):
 				world.places[id].load_data(places[id])
+	var doors = extra.get("doors", {})
+	if doors is Dictionary:
+		for id in doors:
+			if world.places.has(id) and world.places[id].door != null:
+				world.places[id].door.load_data(doors[id])
+	var dropped = extra.get("dropped", [])
+	if dropped is Array:
+		for entry in dropped:
+			if entry is Dictionary:
+				world.drop_item(str(entry.get("id", "")), int(entry.get("count", 1)), int(entry.get("wear", 0)),
+						_to_vector(entry.get("position")))
 	for entry in data["buildings"]["structures"]:
 		if entry is Dictionary:
 			_restore_structure(world, entry)
@@ -98,6 +111,8 @@ static func restore(world: Node, data: Dictionary) -> void:
 	pos.y = maxf(pos.y, world.terrain.height_at(pos.x, pos.z) + 0.05)
 	player.global_position = pos
 	player.rotation.y = float(data["player"]["rotation"]["y"])
+	for place: Node3D in world.places.values():
+		place.let_out(player)
 	player.choose(clampi(int(extra.get("belt", 0)), -1, Inventory.BELT - 1))
 	player.refresh_hud()
 
@@ -119,6 +134,29 @@ static func _restore_structure(world: Node, entry: Dictionary) -> void:
 				node.load_data(entry)
 			if kind == "sack":
 				world.sack = node
+
+
+static func _doors(world: Node) -> Dictionary:
+	var out := {}
+	for id in world.places:
+		if world.places[id].door != null:
+			out[id] = world.places[id].door.save_data()
+	return out
+
+
+## What was thrown, shot or put down, also what is still in the air.
+static func _dropped(world: Node) -> Array:
+	var out := []
+	for node: Node in world.get_children():
+		if node.is_queued_for_deletion():
+			continue
+		if node.is_in_group("dropped"):
+			out.append({"id": node.item_id, "count": node.amount, "wear": node.wear, "position": _to_dict(node.position)})
+		elif node.is_in_group("flying"):
+			var at: Vector3 = node.position
+			at.y = maxf(world.terrain.height_at(at.x, at.z), 0.0)
+			out.append({"id": node.item["id"], "count": 1, "wear": int(node.item.get("wear", 0)), "position": _to_dict(at)})
+	return out
 
 
 static func _places(world: Node) -> Dictionary:

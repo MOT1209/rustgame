@@ -10,6 +10,7 @@ var _life := 6.0
 
 
 func _ready() -> void:
+	add_to_group("flying")
 	var model := ItemModels.node(item["id"])
 	model.rotation.x = -PI * 0.5
 	add_child(model)
@@ -44,8 +45,4 @@ func _physics_process(delta: float) -> void:
 
 
 func _drop(at: Vector3) -> void:
-	var pickup: Node3D = load("res://scenes/world/pickup.tscn").instantiate()
-	pickup.item_id = item["id"]
-	pickup.wear = int(item.get("wear", 0))
-	pickup.position = at
-	get_parent().add_child(pickup)
+	get_parent().drop_item(item["id"], 1, int(item.get("wear", 0)), at)

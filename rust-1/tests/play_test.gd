@@ -36,6 +36,7 @@ const PARTS := {
 	"house": ["arabic_screen", "bag", "crafting", "bag_size", "food_and_water", "death", "house", "storage", "new_pieces", "nothing_lost",
 			"messages", "same_world", "save_and_continue", "menu"],
 	"phone": ["keys", "touch", "touch_building", "arrange"],
+	"fixes": ["locked_room", "phone_spear", "bed_gone", "lying_things", "full_bag", "drop", "built_over", "placing_limits"],
 }
 const SaveSystem := preload("res://scripts/core/save_system.gd")
 
@@ -150,6 +151,198 @@ func _no_errors(label: String) -> void:
 
 # --- the tests ---
 
+## Loads what was saved, as "continue" in the main menu does.
+func _continue_world() -> void:
+	_world.free()
+	_inv.reset()
+	load("res://scripts/world/world.gd").continue_saved = true
+	await _open_world()
+
+
+## Things on the ground that the world itself did not lay there.
+func _lying(id: String) -> Array:
+	return _world.get_children().filter(func(n: Node) -> bool:
+		return n.is_in_group("dropped") and n.item_id == id and not n.is_queued_for_deletion())
+
+
+## Dry, open ground where nothing stands.
+func _free_cell() -> Vector2i:
+	for x in range(1, 12):
+		for z in range(1, 12):
+			var cell := Vector2i(x, z)
+			if _world.blocked_reason(cell) == "" and _world.terrain.height_at(x * 3.0, z * 3.0) > 0.6 \
+					and _world.terrain.slope_at(x * 3.0, z * 3.0) < 0.2:
+				return cell
+	return Vector2i.ZERO
+
+
+func _ground(x: float, z: float) -> Vector3:
+	return Vector3(x, _world.terrain.height_at(x, z), z)
+
+
+func _test_locked_room() -> void:
+	var relay: Node3D = _world.places["relay"]
+	_inv.add("fuse")
+	_inv.add("green_card")
+	relay.door.interact()
+	relay.door.interact()
+	await _frames(60)
+	_player.global_position = relay.to_global(Vector3(-1.0, 0.4, 3.0))
+	await _frames(10)
+	_world.save_game()
+	await _continue_world()
+	relay = _world.places["relay"]
+	_check(relay.door.is_open() and relay.door.open_left > 200.0, "the card door is still open after loading")
+	# A save from before doors were saved.
+	var data: Dictionary = SaveSystem.read(KEY)
+	data["godot"].erase("doors")
+	SaveSystem.write(data, KEY)
+	await _continue_world()
+	relay = _world.places["relay"]
+	_check(relay.door.is_open(), "nobody is loaded behind a shut door")
+	SaveSystem.erase(KEY)
+	_no_errors("the card room")
+
+
+func _test_phone_spear() -> void:
+	await _open_world()
+	_controls.touch = true
+	_controls.changed.emit()
+	_inv.add("spear")
+	_player.choose(0)
+	_player.camera_pivot.rotation.x = 0.9  # nothing but sky
+	await _frames(10)
+	var button = _touch_layer().buttons["interact"]
+	_check(button.visible and button.caption == "ارمِ", "a phone has a button to throw the spear")
+	if button.visible:
+		await _tap("interact")
+	_check(not _inv.has("spear"), "and it throws")
+	_controls.touch = false
+	_controls.changed.emit()
+	_no_errors("the spear on a phone")
+
+
+func _test_bed_gone() -> void:
+	await _open_world()
+	var start: Vector3 = _player._spawn_pos
+	var bed: Node3D = _world.add_structure("bed", _ground(-9, 14), 0.0)
+	bed.interact()
+	bed.free()
+	_player.hurt(500.0)
+	await _frames(3)
+	_check(_player.global_position.distance_to(start) < 1.5 and not _player.has_bed, "a bed that is gone is no home")
+	_no_errors("the bed")
+
+
+func _test_lying_things() -> void:
+	await _open_world()
+	_inv.add("spear")
+	_player.choose(0)
+	_player.camera_pivot.rotation.x = 0.1
+	_player._throw_spear()
+	await _frames(240)
+	_check(_lying("spear").size() == 1, "the thrown spear lies on the ground")
+	_world.save_game()
+	await _continue_world()
+	var spears := _lying("spear")
+	_check(spears.size() == 1 and spears[0].wear == 3, "and is still there after loading, as worn as before")
+	SaveSystem.erase(KEY)
+	_no_errors("things on the ground")
+
+
+func _test_full_bag() -> void:
+	await _open_world()
+	while _inv.room_for("stone_hatchet") > 0:
+		_inv.add("stone_hatchet")
+	var pickup: Node3D = load("res://scenes/world/pickup.tscn").instantiate()
+	pickup.item_id = "water"
+	pickup.position = _player.global_position
+	_said.clear()
+	_world.add_child(pickup)
+	await _frames(60)
+	_check(_said.size() == 1, "a full bag says so once, not every frame (%d)" % _said.size())
+	_inv.bag().take(0, 1)
+	await _frames(5)
+	_check(_inv.count("water") == 1 and not is_instance_valid(pickup), "and takes it once there is room")
+	_no_errors("the full bag")
+
+
+func _test_drop() -> void:
+	await _open_world()
+	_inv.add("wood", 50)
+	_inv.add("stone_hatchet")
+	_inv.bag().at(_inv.bag().find("stone_hatchet"))["wear"] = 7
+	_world.menu.open("bag")
+	for id in ["wood", "stone_hatchet"]:
+		_world.menu._picked = _inv.bag().find(id)
+		_world.menu._draw()
+		await _frames(2)
+		_check(_world.menu._root.find_children("*", "Button", true, false).any(func(b: Button) -> bool: return b.text == "ارمِه"),
+				"a chosen %s can be thrown away" % id)
+		if _world.menu.has_method("drop_picked"):
+			_world.menu.drop_picked()
+	_world.menu.close()
+	await _frames(60)
+	_check(not _inv.has("wood") and not _inv.has("stone_hatchet"), "it stays on the ground under the player's feet")
+	var home: Vector3 = _player.global_position
+	_player.global_position = home + Vector3(8, 1, 0)
+	await _frames(20)
+	_player.global_position = home
+	await _frames(40)
+	_check(_inv.count("wood") == 50 and _inv.count("stone_hatchet") == 1, "and comes back when he returns to it")
+	_check(_inv.has("stone_hatchet") and _inv.bag().at(_inv.bag().find("stone_hatchet")).get("wear", 0) == 7, "no newer than before")
+	_no_errors("throwing away")
+
+
+func _test_built_over() -> void:
+	await _open_world()
+	var cell := _free_cell()
+	_check(cell != Vector2i.ZERO, "there is free ground")
+	var box: Node3D = _world.add_structure("Box", _ground(cell.x * 3.0 + 1.2, cell.y * 3.0), 0.0)
+	_check(_world.blocked_reason(cell) != "", "no foundation over a box")
+	box.position = _ground(cell.x * 3.0 + 3.0, cell.y * 3.0)
+	_check(_world.blocked_reason(cell) == "", "a box beside the cell is no hindrance")
+	_no_errors("building over things")
+
+
+## What the builder says to putting `what` down at `at`.
+func _refusal(what: String, at: Vector3, turn := 0.0) -> String:
+	var builder: Node = _player.builder
+	_player.rotation.y = turn
+	builder.selected = what
+	builder.plan = {}
+	builder.reason = ""
+	builder._plan_free({"position": at, "normal": Vector3.UP})
+	return builder.reason
+
+
+func _test_placing_limits() -> void:
+	await _open_world()
+	var cell := _free_cell()
+	var at := _ground(cell.x * 3.0, cell.y * 3.0)
+	_player.global_position = _ground(-20, -8) + Vector3(0, 0.2, 0)
+	await _frames(5)
+	_check(_refusal("wooden_box", at) == "", "a box stands on open ground (%s)" % _refusal("wooden_box", at))
+	var lab: Node3D = _world.places["lab"]
+	_check(_refusal("furnace", lab.global_position) != "", "no furnace inside the laboratory")
+	var road := Vector3.ZERO
+	for i in 400:
+		var flat := Vector2.from_angle(0.3) * (20.0 + i * 0.25)
+		if absf(load("res://scripts/world/terrain.gd").road_offset(flat.x, flat.y)) < 0.5:
+			road = _ground(flat.x, flat.y)
+			break
+	_check(road != Vector3.ZERO and _refusal("high_fence", road) != "", "no fence across the road")
+	_world.add_structure("Box", at, 0.0)
+	await _frames(3)
+	_check(_refusal("furnace", at) != "", "nothing inside a box")
+	_check(_refusal("wooden_box", at + Vector3(1.4, 0, 0)) == "", "but right beside it")
+	var other := at + Vector3(0, 0, 9)
+	_world.add_structure("high_fence", _ground(other.x, other.z), 0.0)
+	await _frames(3)
+	_check(_refusal("high_fence", _ground(other.x + 5.8, other.z)) == "", "fences still join end to end")
+	_no_errors("placing things")
+
+
 func _test_bag() -> void:
 	_inv.reset()
 	_inv.add("wood", 7)
@@ -246,6 +439,13 @@ func _wheel(piece: String) -> void:
 ## Builds a real house with the plan, by looking and clicking.
 func _test_house() -> void:
 	var b: Node = _player.builder
+	# The sack from the death before lies where the house goes, and nothing is
+	# built over things.
+	for node in _world.structures():
+		if node.get_meta("structure") == "sack":
+			_check(_world.blocked_reason(Vector2i(roundi(node.position.x / 3.0), roundi(node.position.z / 3.0))) != "", "no house over the sack")
+			node.free()
+	_world.sack = null
 	_inv.reset()
 	await _press("build_open")
 	_check(not b.active, "Q needs a building plan")
@@ -314,6 +514,8 @@ func _test_house() -> void:
 	b._turn = 0
 	await _look_at(Vector3(0, base + 0.2, 5.5), Vector3(0, base + 4.0, 0))
 	_check(b.place(), "a roof on the walls (%s)" % b.reason)
+	b.stop()
+	_check(_refusal("wooden_box", Vector3(0, base, 0)) == "", "a box can stand inside the house (%s)" % b.reason)
 	b.stop()
 	_inv.add("wood", 600)
 	await _look_at(Vector3(-5, base, 0), Vector3(-1.5, base + 1.4, 0))

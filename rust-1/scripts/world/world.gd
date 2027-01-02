@@ -110,7 +110,7 @@ func _ready() -> void:
 		WorldSave.prepare(self, saved)
 	_rng.seed = world_seed
 	_sky = world_env.environment.sky.sky_material
-	player.place_at(Vector3(0, terrain.height_at(0, 0) + 0.2, 0))
+	player.place_at(start_spot())
 	_spawn_landmarks()
 	_spawn_resources()
 	_spawn_crystals()
@@ -139,6 +139,11 @@ func _ready() -> void:
 		GameEvents.show_message("أهلًا بعودتك! اليوم %d" % day)
 	_tick_day_night(0.0)
 	GameEvents.notify_day(day)
+
+
+## Where a new game begins.
+func start_spot() -> Vector3:
+	return Vector3(0, terrain.height_at(0, 0) + 0.2, 0)
 
 
 # --- saving ---
@@ -184,6 +189,20 @@ func drop_sack(at: Vector3, items: Array) -> void:
 		return
 	at.y = maxf(at.y if at.y > -40.0 else 0.0, maxf(terrain.height_at(at.x, at.z), -0.5))
 	sack = add_structure("sack", at, 0.0, items)
+
+
+## Something lying on the ground until the player walks over it. It is saved.
+func drop_item(id: String, count: int, wear: int, at: Vector3) -> Node3D:
+	if id.is_empty() or count <= 0:
+		return null
+	var pickup: Node3D = PICKUP_PROTOTYPE.instantiate()
+	pickup.item_id = id
+	pickup.amount = count
+	pickup.wear = wear
+	pickup.position = at
+	pickup.add_to_group("dropped")
+	add_child(pickup)
+	return pickup
 
 
 ## A house piece in a slot of the building grid.
@@ -262,6 +281,22 @@ func _drop_storage(piece: Node) -> void:
 ## Why no foundation can stand in this cell ("" = free).
 func blocked_reason(cell: Vector2i) -> String:
 	var at := Vector2(cell) * BuildRules.CELL
+	var reserved := reserved_reason(at)
+	if not reserved.is_empty():
+		return reserved
+	for node: Node3D in _live_nodes.values():
+		if is_instance_valid(node) and absf(node.position.x - at.x) < 2.3 and absf(node.position.z - at.y) < 2.3:
+			return "أزل ما يسد المكان أولًا"
+	# What was put on the ground here would end up inside the foundation.
+	for node: Node3D in structures():
+		if node.get_meta("structure") != "Piece" and absf(node.position.x - at.x) < 1.8 and absf(node.position.z - at.y) < 1.8 \
+				and node.position.y < terrain.height_at(node.position.x, node.position.z) + 0.6:
+			return "أزل ما يسد المكان أولًا"
+	return ""
+
+
+## Road, places and old houses: nothing is built or put down there.
+func reserved_reason(at: Vector2) -> String:
 	if absf(Terrain.road_offset(at.x, at.y)) < 5.6:
 		return "لا يمكن البناء على الشارع"
 	if at.distance_to(STATION) < 14.0:
@@ -272,9 +307,6 @@ func blocked_reason(cell: Vector2i) -> String:
 	for cabin in CABINS:
 		if at.distance_to(cabin[0]) < 7.0:
 			return "المكان محجوز"
-	for node: Node3D in _live_nodes.values():
-		if is_instance_valid(node) and absf(node.position.x - at.x) < 2.3 and absf(node.position.z - at.y) < 2.3:
-			return "أزل ما يسد المكان أولًا"
 	return ""
 
 
