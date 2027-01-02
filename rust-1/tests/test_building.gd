@@ -40,6 +40,8 @@ static func run_all() -> void:
 	T.ok(_put(r, "stairs", o), "stairs under the open sky")
 	T.ok(not _put(r, "floor", o, 1), "no floor over the stairs")
 	T.ok(is_equal_approx(r.neighbour_base(Vector2i(1, 0)), 1.0), "the next foundation gets the same height")
+	for step: Vector2i in [Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]:
+		T.ok(is_equal_approx(r.neighbour_base(step), 1.0), "a diagonal foundation gets the same height %s" % step)
 	T.ok(is_nan(r.neighbour_base(Vector2i(5, 5))), "far away the height is free")
 
 	# Corners: half a cell, two edges, and the wall across.
