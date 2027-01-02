@@ -107,3 +107,14 @@ func _process(delta: float) -> void:
 func _show_lamp() -> void:
 	var color := Color(0.3, 0.95, 0.45) if is_open() else (Color(1.0, 0.75, 0.2) if powered else Color(0.9, 0.2, 0.15))
 	_lamp.material_override = MeshBuilder.material(0.0, color, 0.9)
+
+
+func save_data() -> Dictionary:
+	return {"powered": powered, "open_left": open_left}
+
+
+func load_data(saved: Dictionary) -> void:
+	powered = saved.get("powered", false) == true
+	open_left = clampf(float(saved.get("open_left", 0.0)), 0.0, OPEN_TIME)
+	_slide()
+	_show_lamp()

@@ -49,9 +49,10 @@ static func capture(world: Node) -> Dictionary:
 		"weather": {"state": world.weather.state, "left": world.weather.left},
 		"journal": world.story.journal.save_data(),
 		"look": world.look,
-		"crates": world.outposts.values().map(func(place: Outpost) -> Array: return place.save_data()),
+		"crates": world.outposts.values().map(func(place: Outpost) -> Dictionary: return place.save_data()),
 		"worn": Inventory.worn.duplicate(),
-		"food_ages": Inventory.food_ages(),
+		"played": SlotInventory.clock,
+		"night": world.wildlife.save_night(),
 		"spawn": _to_dict(player._spawn_pos),
 	}
 	return data
@@ -63,6 +64,7 @@ static func prepare(world: Node, data: Dictionary) -> void:
 	world.world_seed = int(extra.get("seed", world.world_seed))
 	world.day = int(data["world"]["day"])
 	world.look = Looks.read(extra.get("look"))
+	SlotInventory.clock = float(extra.get("played", 0.0))
 	world.difficulty = str(extra.get("difficulty", "normal"))
 	world._time_of_day = fposmod(float(data["time"]) / Config.DAY_LENGTH, 1.0)
 	if int(extra.get("layout", 0)) == LAYOUT:
@@ -87,6 +89,8 @@ static func restore(world: Node, data: Dictionary) -> void:
 	for entry in data["buildings"]["structures"]:
 		if entry is Dictionary:
 			_restore_structure(world, entry)
+	if extra.get("night") is Dictionary:
+		world.wildlife.load_night(extra["night"])
 	var player: Node3D = world.player
 	for key in STATS:
 		player.set(key, float(data["player"]["stats"][key]))

@@ -3,6 +3,7 @@ extends Node
 
 const Arrow := preload("res://scripts/world/arrow.gd")
 const AIM_HELP := 0.80  # cosine: a creature this close to the crosshair is hit
+const ARROW_AIM := 60.0  # an arrow flies towards what is this close
 const HIT_DELAY := 0.13  # the blow lands in the middle of the swing
 const MUZZLE := Vector3(0.25, 1.5, -0.9)  # where the flash of a shot is
 const ATTACK_MASK := 1 | 4 | Creature.LAYER
@@ -69,11 +70,25 @@ func release() -> void:
 	Inventory.use_up(player.belt_slot)
 
 
-## A bullet: it hits at once whatever is in the crosshair.
-func _shoot(weapon: Dictionary) -> void:
+## From the eyes to what the crosshair is on. In third person the camera stands
+## beside the head, so its own direction would miss.
+func _aim(reach: float) -> Vector3:
 	var camera: Camera3D = player.camera
 	var eyes: Vector3 = player.camera_pivot.global_position
-	var to: Vector3 = eyes - camera.global_basis.z * weapon["reach"]
+	var ahead: Vector3 = -camera.global_basis.z
+	# Nothing between the camera and the player counts.
+	var from: Vector3 = camera.global_position + ahead * maxf(0.0, (eyes - camera.global_position).dot(ahead))
+	var query := PhysicsRayQueryParameters3D.create(from, from + ahead * reach, ATTACK_MASK)
+	query.exclude = [player.get_rid()]
+	var hit := player.get_world_3d().direct_space_state.intersect_ray(query)
+	var way: Vector3 = hit.get("position", from + ahead * reach) - eyes
+	return way.normalized() if way.length() > 1.0 else ahead
+
+
+## A bullet: it hits at once whatever is in the crosshair.
+func _shoot(weapon: Dictionary) -> void:
+	var eyes: Vector3 = player.camera_pivot.global_position
+	var to: Vector3 = eyes + _aim(weapon["reach"]) * weapon["reach"]
 	var query := PhysicsRayQueryParameters3D.create(eyes, to, ATTACK_MASK)
 	query.exclude = [player.get_rid()]
 	var hit := player.get_world_3d().direct_space_state.intersect_ray(query)
@@ -87,13 +102,13 @@ func _shoot(weapon: Dictionary) -> void:
 
 
 func _let_fly(weapon: Dictionary, strength: float) -> void:
-	var camera: Camera3D = player.camera
+	var way := _aim(ARROW_AIM)
 	var arrow := Arrow.new()
-	arrow.velocity = -camera.global_basis.z * weapon["speed"] * lerpf(0.5, 1.0, strength)
+	arrow.velocity = way * weapon["speed"] * lerpf(0.5, 1.0, strength)
 	arrow.damage = weapon["damage"] * strength
 	arrow.ammo = weapon["ammo"]
 	arrow.shooter = player
-	arrow.position = player.camera_pivot.global_position - camera.global_basis.z * 0.5
+	arrow.position = player.camera_pivot.global_position + way * 0.5
 	player.get_parent().add_child(arrow)
 	Sound.play("bow_shoot")
 

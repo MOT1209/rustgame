@@ -8,13 +8,24 @@ static func run_all() -> void:
 	T.suite("journal")
 	var j := Journal.new()
 	T.eq(j.goal()["need"], 50, "it starts with wood")
-	T.eq(j.record("gather:stone", 99).size(), 0, "stone does not count yet")
+	T.eq(j.record("gather:stone", 99).size(), 0, "nothing is finished by stone")
 	T.eq(j.record("gather:wood", 20).size(), 0, "not enough wood")
 	T.eq(j.goal()["have"], 20, "the progress is kept")
-	T.eq(j.record("gather:wood", 30), ["lesson"] as Array[String], "the first lesson is done")
-	for lesson in Journal.LESSONS.slice(1):
+	T.eq(j.record("gather:wood", 30), ["lesson", "lesson"] as Array[String], "wood is done, and so is the stone from before")
+	for lesson in Journal.LESSONS.slice(2):
 		j.record(lesson["deed"].replace(":any", ":deer"), lesson["need"])
 	T.eq(j.lesson, Journal.LESSONS.size(), "every lesson can be finished")
+
+	var early := Journal.new()
+	early.record("make:stone_hatchet")
+	early.record("gather:stone", 20)
+	early.record("gather:wood", 49)
+	T.eq(early.lesson, 0, "one piece of wood is missing")
+	early.load_data(JSON.parse_string(JSON.stringify(early.save_data())))
+	early.record("gather:wood")
+	T.eq(early.goal()["text"], Journal.LESSONS[3]["text"], "nobody has to make a second hatchet")
+	early.load_data({"lesson": 0, "lesson_count": 30})
+	T.eq(early.goal()["have"], 30, "an older save keeps its progress")
 
 	T.eq(j.goal()["text"], Journal.PARTS["radio_cable"], "then the radio")
 	T.eq(j.record("part:generator"), ["part"] as Array[String], "a part is found")

@@ -184,8 +184,9 @@ static func read(key: String = Config.SAVE_KEY) -> Dictionary:
 	var saw_corrupt := false
 	var saw_future := false
 
-	for slot in ordered:
-		var raw := _read_file(_slot_path(key, slot))
+	var texts: Array = ordered.map(func(slot: String) -> String: return _read_file(_slot_path(key, slot)))
+	texts.append(BrowserStore.take(key))
+	for raw: String in texts:
 		if raw.is_empty():
 			continue
 		saw_raw = true
@@ -227,6 +228,7 @@ static func write(save: Dictionary, key: String = Config.SAVE_KEY) -> bool:
 		last_write_error = "encode-failed"
 		return false
 
+	BrowserStore.put(key, text)
 	var active := _active_slot(key)
 	var next := "b" if active == "a" else "a"
 	if not _write_file(_slot_path(key, next), text):
@@ -246,5 +248,6 @@ static func erase(key: String = Config.SAVE_KEY) -> void:
 	for slot in ["a", "b"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(_slot_path(key, slot)))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(_pointer_path(key)))
+	BrowserStore.erase(key)
 	last_read_status = STATUS_MISSING
 	is_future_version = false

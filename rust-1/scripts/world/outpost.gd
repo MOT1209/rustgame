@@ -61,12 +61,24 @@ func is_radioactive(at: Vector3) -> bool:
 	return def.has("poison") and Vector2(inside.x, inside.z).length() < def["poison"] and absf(inside.y) < 6.0
 
 
-func save_data() -> Array:
-	return crates.map(func(crate: Node3D) -> Dictionary: return crate.save_data())
+## Out of reach behind the steel door? Then the spot in front of it, else the same.
+func reachable(at: Vector3) -> Vector3:
+	var inside := to_local(at)
+	if door == null or absf(inside.x) > def["size"].x * 0.5 or inside.z < door.position.z or inside.z > def["size"].y * 0.5:
+		return at
+	return to_global(door.position + Vector3(0, 0.05, -1.4))
+
+
+func save_data() -> Dictionary:
+	return {"crates": crates.map(func(crate: Node3D) -> Dictionary: return crate.save_data()),
+			"door": door.save_data() if door != null else {}}
 
 
 func load_data(saved: Variant) -> void:
-	if saved is Array and saved.size() == crates.size():
+	var loot = saved.get("crates") if saved is Dictionary else saved  # 0.6.0 saved only the crates
+	if loot is Array and loot.size() == crates.size():
 		for i in crates.size():
-			if saved[i] is Dictionary:
-				crates[i].load_data(saved[i])
+			if loot[i] is Dictionary:
+				crates[i].load_data(loot[i])
+	if door != null and saved is Dictionary and saved.get("door") is Dictionary:
+		door.load_data(saved["door"])

@@ -36,7 +36,8 @@ const JOBS := [
 ]
 
 var lesson := 0
-var lesson_count := 0
+## What was done for each lesson, also before its turn: deed -> how often.
+var lesson_deeds: Dictionary = {}
 ## The number of the trader's job, and whether the player took it.
 var job := 0
 var job_count := 0
@@ -48,12 +49,12 @@ var won := false
 ## Counts a deed. Returns what it finished: "lesson", "job", "part".
 func record(deed: String, amount := 1) -> Array[String]:
 	var done: Array[String] = []
-	if lesson < LESSONS.size() and _fits(LESSONS[lesson]["deed"], deed):
-		lesson_count += amount
-		if lesson_count >= LESSONS[lesson]["need"]:
-			lesson += 1
-			lesson_count = 0
-			done.append("lesson")
+	for entry in LESSONS:
+		if _fits(entry["deed"], deed):
+			lesson_deeds[entry["deed"]] = lesson_deeds.get(entry["deed"], 0) + amount
+	while lesson < LESSONS.size() and _lesson_count() >= LESSONS[lesson]["need"]:
+		lesson += 1
+		done.append("lesson")
 	if job_taken and not job_ready() and _fits(JOBS[job]["deed"], deed):
 		job_count = mini(job_count + amount, JOBS[job]["need"])
 		if job_ready():
@@ -63,6 +64,10 @@ func record(deed: String, amount := 1) -> Array[String]:
 		parts.append(part)
 		done.append("part")
 	return done
+
+
+func _lesson_count() -> int:
+	return lesson_deeds.get(LESSONS[lesson]["deed"], 0)
 
 
 static func _fits(wanted: String, deed: String) -> bool:
@@ -80,7 +85,7 @@ func has_all_parts() -> bool:
 ## The current goal: {text, have, need}. An empty text means: nothing left to do.
 func goal() -> Dictionary:
 	if lesson < LESSONS.size():
-		return {"text": LESSONS[lesson]["text"], "have": lesson_count, "need": LESSONS[lesson]["need"]}
+		return {"text": LESSONS[lesson]["text"], "have": _lesson_count(), "need": LESSONS[lesson]["need"]}
 	if won:
 		return {"text": "", "have": 0, "need": 0}
 	for part in PARTS:
@@ -118,13 +123,19 @@ func finish_job() -> Dictionary:
 # --- saving ---
 
 func save_data() -> Dictionary:
-	return {"lesson": lesson, "lesson_count": lesson_count, "job": job, "job_count": job_count,
+	return {"lesson": lesson, "lesson_deeds": lesson_deeds.duplicate(), "job": job, "job_count": job_count,
 			"job_taken": job_taken, "parts": parts.duplicate(), "won": won}
 
 
 func load_data(saved: Dictionary) -> void:
 	lesson = clampi(int(saved.get("lesson", 0)), 0, LESSONS.size())
-	lesson_count = maxi(0, int(saved.get("lesson_count", 0)))
+	lesson_deeds = {}
+	var deeds = saved.get("lesson_deeds")
+	for entry in LESSONS:
+		if deeds is Dictionary and deeds.has(entry["deed"]):
+			lesson_deeds[entry["deed"]] = maxi(0, int(deeds[entry["deed"]]))
+	if saved.has("lesson_count") and lesson < LESSONS.size():  # before 0.6.1
+		lesson_deeds[LESSONS[lesson]["deed"]] = maxi(0, int(saved["lesson_count"]))
 	job = clampi(int(saved.get("job", 0)), 0, JOBS.size())
 	job_count = maxi(0, int(saved.get("job_count", 0)))
 	job_taken = saved.get("job_taken") is bool and saved["job_taken"] and job < JOBS.size()

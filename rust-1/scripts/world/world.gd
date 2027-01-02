@@ -95,6 +95,7 @@ func _ready() -> void:
 	var saved := SaveSystem.read(save_key) if continue_saved else {}
 	continue_saved = false
 	Inventory.reset()
+	SlotInventory.clock = 0.0
 	if not saved.is_empty():
 		WorldSave.prepare(self, saved)
 	_rng.seed = world_seed
@@ -129,6 +130,11 @@ func _ready() -> void:
 	GameEvents.notify_goal(story.journal)
 	_tick_day_night(0.0)
 	GameEvents.notify_day(day)
+	BrowserStore.on_leaving(save_game)
+
+
+func _exit_tree() -> void:
+	BrowserStore.stop_listening()
 
 
 # --- saving ---
@@ -249,18 +255,22 @@ func _settle() -> void:
 			node.position.y = hit["position"].y
 
 
-## What a collapsing cupboard held goes back to the bag. What does not fit
-## there waits in a bag on the spot.
+## What a broken cupboard held waits in a bag on the spot.
 func _drop_storage(piece: Node) -> void:
-	if piece.storage == null:
-		return
-	var rest := []
-	for item in piece.storage.to_array():
-		var left: int = item["count"] - Inventory.add_up_to(item["id"], item["count"])
-		if left > 0:
-			rest.append({"id": item["id"], "count": left})
-	if not rest.is_empty():
-		add_structure("Bag", piece.position, piece.rotation.y, {"items": rest})
+	if piece.storage != null and not piece.storage.items.is_empty():
+		add_structure("Bag", piece.position, piece.rotation.y, {"items": piece.storage.to_array()})
+
+
+## Where a lost bag may lie: never behind a locked door.
+func reachable(at: Vector3) -> Vector3:
+	for place: Outpost in outposts.values():
+		at = place.reachable(at)
+	return at
+
+
+func has_bed_near(at: Vector3) -> bool:
+	return structures().any(func(n: Node3D) -> bool:
+		return n.get_meta("structure") == "Bed" and n.global_position.distance_to(at) < 2.5)
 
 
 ## Why no foundation can stand in this cell ("" = free).
