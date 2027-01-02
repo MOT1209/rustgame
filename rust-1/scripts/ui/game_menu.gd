@@ -349,11 +349,12 @@ func _draw_item(frame: Control) -> void:
 		under = tr("الحالة: %d من 100") % ceili(Weapons.condition(item) * 100.0)
 	_draw_head(side, id, under)
 	var end := side.size.y
-	var half := (wide - 10.0) * 0.5
+	var third := (wide - 16.0) / 3.0
 	var plain := UiKit.style(Color(1, 1, 1, 0.12), 12)
-	UiKit.button(side, Rect2(16, end - 138, half, 52), plain, slot_quick.bind(Inventory.bag(), _picked),
-			"إلى الحقيبة" if _picked < Inventory.BELT else "إلى الشريط", _f(17))
-	UiKit.button(side, Rect2(26 + half, end - 138, half, 52), plain, _on_split, "قسّم النصف", _f(17)).disabled = item["count"] < 2
+	UiKit.button(side, Rect2(16, end - 138, third, 52), plain, slot_quick.bind(Inventory.bag(), _picked),
+			"إلى الحقيبة" if _picked < Inventory.BELT else "إلى الشريط", _f(15))
+	UiKit.button(side, Rect2(24 + third, end - 138, third, 52), plain, _on_split, "قسّم النصف", _f(15)).disabled = item["count"] < 2
+	UiKit.button(side, Rect2(32 + third * 2.0, end - 138, third, 52), plain, drop_picked, "ارمِه", _f(15))
 	var cost := Inventory.repair_cost(_picked)
 	if not cost.is_empty():
 		var able := cost.keys().all(func(need: String) -> bool: return Inventory.has(need, cost[need]))
@@ -460,6 +461,16 @@ func slot_dropped(from_inv: SlotInventory, from: int, to_inv: SlotInventory, to:
 func _on_split() -> void:
 	if Inventory.split_slot(_picked) == 0:
 		GameEvents.show_message("لا توجد خانة فارغة")
+	_dirty = true
+
+
+## The whole stack goes to the ground in front of the player.
+func drop_picked() -> void:
+	var stack := Inventory.take_stack(_picked)
+	if stack.is_empty():
+		return
+	world.drop_item(stack, world.spot_ahead()).waits = true
+	_picked = -1
 	_dirty = true
 
 

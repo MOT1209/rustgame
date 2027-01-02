@@ -154,6 +154,33 @@ func _notification(what: int) -> void:
 			save_game()
 
 
+# --- things on the ground ---
+
+## A stack that lies on the ground until it is taken. These are saved.
+## stack: {id, count} and, if it has them, wear and born.
+func drop_item(stack: Dictionary, at: Vector3) -> Node3D:
+	var thing: Node3D = PICKUP_PROTOTYPE.instantiate()
+	thing.item_id = stack["id"]
+	thing.amount = int(stack["count"])
+	thing.wear = int(stack.get("wear", 0))
+	thing.born = float(stack.get("born", -1.0))
+	thing.position = at
+	thing.add_to_group("dropped")
+	add_child(thing)
+	return thing
+
+
+## Just in front of the player, or at his feet when a wall is there.
+func spot_ahead() -> Vector3:
+	var from: Vector3 = player.global_position + Vector3(0, 0.8, 0)
+	var to: Vector3 = from - player.global_basis.z * 1.2
+	var query := PhysicsRayQueryParameters3D.create(from, to, 5)
+	query.exclude = [player.get_rid()]
+	if not get_world_3d().direct_space_state.intersect_ray(query).is_empty():
+		to = from
+	return Vector3(to.x, maxf(player.global_position.y, maxf(terrain.height_at(to.x, to.z), 0.0)), to.z)
+
+
 # --- things the player builds ---
 
 ## saved: what save_data() of this thing returned earlier.
@@ -276,6 +303,38 @@ func has_bed_near(at: Vector3) -> bool:
 ## Why no foundation can stand in this cell ("" = free).
 func blocked_reason(cell: Vector2i) -> String:
 	var at := Vector2(cell) * BuildRules.CELL
+	var reason := reserved_reason(at)
+	if not reason.is_empty():
+		return reason
+	for node: Node3D in _live_nodes.values():
+		if is_instance_valid(node) and absf(node.position.x - at.x) < 2.3 and absf(node.position.z - at.y) < 2.3:
+			return "أزل ما يسد المكان أولًا"
+	if _something_stands(at):
+		return "أزل ما يسد المكان أولًا"
+	return ""
+
+
+## Is something standing on the ground of this cell? A fence along its edge is not.
+func _something_stands(at: Vector2) -> bool:
+	var low := INF
+	var high := -INF
+	for x in [-1.5, 0.0, 1.5]:
+		for z in [-1.5, 0.0, 1.5]:
+			var h := terrain.height_at(at.x + x, at.y + z)
+			low = minf(low, h)
+			high = maxf(high, h)
+	var box := BoxShape3D.new()
+	box.size = Vector3(2.5, high - low + 1.0, 2.5)
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = box
+	query.transform = Transform3D(Basis(), Vector3(at.x, (low + high) * 0.5 + 0.5, at.y))
+	query.collision_mask = 4  # what was built or lost; not the ground
+	return get_world_3d().direct_space_state.intersect_shape(query).any(func(hit: Dictionary) -> bool:
+		return not hit["collider"].has_meta("piece"))
+
+
+## The road and the places of the island, where nothing is built.
+func reserved_reason(at: Vector2) -> String:
 	if absf(Terrain.road_offset(at.x, at.y)) < 5.6:
 		return "لا يمكن البناء على الشارع"
 	if at.distance_to(STATION) < 14.0:
@@ -288,9 +347,6 @@ func blocked_reason(cell: Vector2i) -> String:
 			return "المكان محجوز"
 	if at.distance_to(Story.MINE) < 14.0 or at.distance_to(Story.TOWER) < 10.0:
 		return "المكان محجوز"
-	for node: Node3D in _live_nodes.values():
-		if is_instance_valid(node) and absf(node.position.x - at.x) < 2.3 and absf(node.position.z - at.y) < 2.3:
-			return "أزل ما يسد المكان أولًا"
 	return ""
 
 

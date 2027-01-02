@@ -34,6 +34,10 @@ func _tests() -> void:
 	await _test_map()
 	await _test_trader()
 	await _test_story()
+	await _test_full_bag()
+	await _test_drop()
+	await _test_built_over()
+	await _test_placing_limits()
 	await _test_save()
 
 
@@ -55,6 +59,13 @@ func _meet(kind: String, away: float) -> Node3D:
 	var beast: Node3D = _world.wildlife.spawn(kind, _ground(0, -away))
 	await _look_at(_ground(0, 0), _ground(0, -away) + Vector3(0, beast.def["size"].y * 0.5, 0))
 	return beast
+
+
+## Stops an animal where it was spawned: a shy one has already run on.
+func _hold_still(beast: Node3D, away: float) -> void:
+	beast.set_physics_process(false)
+	beast.global_position = _ground(0, -away)
+	await _frames(2)
 
 
 func _test_wolf() -> void:
@@ -82,7 +93,7 @@ func _test_bow() -> void:
 	_inv.add("bow")
 	_player.choose(0)
 	var deer := await _meet("deer", 8.0)
-	deer.set_physics_process(false)
+	await _hold_still(deer, 8.0)
 	_said.clear()
 	await _press("attack")
 	_check("سهم" in " ".join(_said), "a bow without arrows says so")
@@ -108,7 +119,7 @@ func _test_pistol() -> void:
 	_inv.add("ammo", 3)
 	_player.choose(0)
 	var deer := await _meet("deer", 20.0)
-	deer.set_physics_process(false)
+	await _hold_still(deer, 20.0)
 	await _press("attack")
 	await _frames(10)
 	_check(_inv.count("ammo") == 2 and deer.health < deer.def["health"], "a bullet hits from far away (%.0f)" % deer.health)
@@ -132,7 +143,7 @@ func _shoot_from_behind(away: float) -> void:
 	_player.camera_pivot.rotation.x = 0.0
 	await _frames(40)
 	var deer := await _meet("deer", away)
-	deer.set_physics_process(false)
+	await _hold_still(deer, away)
 	_player.rotation.y = 0.0
 	_player.camera_pivot.rotation.x = 0.0
 	await _frames(3)
@@ -643,6 +654,160 @@ func _test_story() -> void:
 	_no_errors("the story")
 
 
+## Things that lie on the ground, of one kind.
+func _lying(id: String) -> Array:
+	return _world.get_children().filter(func(n: Node) -> bool:
+		return "item_id" in n and n.item_id == id and not n.is_queued_for_deletion())
+
+
+func _find_button(node: Node, text: String) -> Button:
+	if node is Button and node.text == text and not node.is_queued_for_deletion():
+		return node
+	for child in node.get_children():
+		var found := _find_button(child, text)
+		if found != null and not child.is_queued_for_deletion():
+			return found
+	return null
+
+
+func _times_said(word: String) -> int:
+	return Array(_said).filter(func(text: String) -> bool: return word in text).size()
+
+
+## Opens the bag, clicks the slot of this item and throws it away.
+func _throw_away(id: String) -> bool:
+	_world.menu.open("bag")
+	_world.menu.slot_clicked(_inv.bag(), _inv.bag().find(id))
+	await _frames(3)
+	var button := _find_button(_world.menu, "ارمِه")
+	var found := button != null  # the button is gone after the press
+	if found:
+		button.pressed.emit()
+		await _frames(3)
+	_world.menu.close()
+	await _frames(3)
+	return found
+
+
+func _test_full_bag() -> void:
+	_heal()
+	_inv.reset()
+	for i in _inv.capacity:
+		_inv.add("spear")
+	_player.place_at(_ground(-8, 8))
+	await _frames(5)
+	_said.clear()
+	var food: Node3D = load("res://scenes/world/pickup.tscn").instantiate()
+	food.item_id = "food"
+	food.position = _ground(-8, 8)
+	_world.add_child(food)
+	await _frames(60)
+	_check(_times_said("ممتلئة") == 1, "a full bag says so once (%d)" % _times_said("ممتلئة"))
+	_player.place_at(_ground(-8, 14))
+	await _frames(5)
+	_player.place_at(_ground(-8, 8))
+	await _frames(30)
+	_check(_times_said("ممتلئة") == 2, "and once more on coming back (%d)" % _times_said("ممتلئة"))
+	_inv.consume("spear")
+	await _frames(10)
+	_check(not is_instance_valid(food) and _inv.has("food"), "with room it is taken")
+	_player.place_at(_ground(0, 0))
+	_no_errors("the full bag")
+
+
+func _test_drop() -> void:
+	_heal()
+	_inv.reset()
+	_inv.add("stone_hatchet")
+	_inv.bag().at(0)["wear"] = 20
+	_player.place_at(_ground(-8, -8))
+	await _frames(5)
+	_check(await _throw_away("stone_hatchet"), "the bag has a button to throw a thing away")
+	_check(not _inv.has("stone_hatchet") and _lying("stone_hatchet").size() == 1, "it lies on the ground")
+	await _frames(30)
+	_check(not _inv.has("stone_hatchet"), "and is not taken back at once")
+	_player.place_at(_ground(-8, -14))
+	await _frames(5)
+	for thing: Node3D in _lying("stone_hatchet"):
+		_player.place_at(thing.position)
+	await _frames(10)
+	var slot: int = _inv.bag().find("stone_hatchet")
+	_check(slot >= 0 and _inv.bag().at(slot).get("wear") == 20, "walking back takes it, as worn as before")
+	_inv.reset()
+	_inv.add("raw_meat", 4)
+	_inv.age(100000.0)
+	await _throw_away("raw_meat")
+	_player.place_at(_ground(-8, -14))
+	await _frames(5)
+	for thing: Node3D in _lying("raw_meat"):
+		_player.place_at(thing.position)
+	await _frames(10)
+	slot = _inv.bag().find("raw_meat")
+	_check(slot >= 0 and _inv.count("raw_meat") == 4 and _inv.is_spoiled(slot), "throwing meat away does not make it fresh")
+	_player.place_at(_ground(0, 0))
+	_no_errors("throwing away")
+
+
+## The first cell from here where a foundation may stand.
+func _free_cell() -> Vector2i:
+	for x in range(-6, 7):
+		for z in range(-6, 7):
+			if _world.blocked_reason(Vector2i(x, z)) == "":
+				return Vector2i(x, z)
+	return Vector2i.ZERO
+
+
+func _test_built_over() -> void:
+	_player.place_at(_ground(-20, -20))
+	await _frames(5)
+	var cell := _free_cell()
+	var at := Vector2(cell) * 3.0
+	for kind in ["Box", "Bag"]:
+		var thing: Node3D = _world.add_structure(kind, _ground(at.x, at.y), 0.0)
+		await _frames(3)
+		_check(_world.blocked_reason(cell) != "", "no foundation over a %s" % kind)
+		thing.free()
+		await _frames(3)
+	var fence: Node3D = _world.add_structure("Palisade", _ground(at.x, at.y + 1.5), 0.0)
+	await _frames(3)
+	_check(_world.blocked_reason(cell) == "", "a fence along the edge is no hindrance")
+	fence.free()
+	_player.place_at(_ground(0, 0))
+	_no_errors("building over things")
+
+
+## What the builder says when the player looks at this spot with a box in hand.
+func _box_at(x: float, z: float) -> String:
+	await _look_at(_ground(x, z + 3.0), Vector3(x, _terrain.height_at(x, z), z))
+	_player.builder._update_plan()
+	return _player.builder.reason if not _player.builder.plan.is_empty() else "no plan"
+
+
+func _test_placing_limits() -> void:
+	_heal()
+	_world.wildlife.clear()
+	_inv.reset()
+	_inv.add("wooden_box")
+	_player.take_in_hand("wooden_box")
+	var said: String = await _box_at(0, -6)
+	_check(said == "", "a box on open ground (%s)" % said)
+	var road: float = load("res://scripts/world/terrain.gd").ROAD_RADIUS
+	said = await _box_at(road, 0)
+	_check("الشارع" in said, "not on the road (%s)" % said)
+	var lab: Vector3 = _world.outposts["lab"].global_position
+	said = await _box_at(lab.x, lab.z + 11.0)
+	_check("محجوز" in said, "not at the laboratory (%s)" % said)
+	var other: Node3D = _world.add_structure("Box", _ground(0, -6), 0.0)
+	await _frames(3)
+	said = await _box_at(0.9, -6)
+	_check("مشغول" in said, "not into another box (%s)" % said)
+	other.free()
+	_player.choose(-1)
+	_player.place_at(_ground(0, 0))
+	await _frames(5)
+	_no_errors("placing things")
+
+
 func _night_creatures() -> Array:
 	var out := get_nodes_in_group("creature").filter(func(c: Node) -> bool: return c.has_meta("night") and not c.is_queued_for_deletion()).map(func(c: Node) -> String: return c.kind)
 	out.sort()
@@ -676,6 +841,20 @@ func _test_save() -> void:
 	gate.take_damage(30.0)
 	gate.interact()
 	var left: float = gate.health
+	# An arrow that landed and a tool that was thrown away lie on the ground.
+	_player.place_at(_ground(16, 16))
+	for i in 30:
+		if not _lying("arrow").is_empty():
+			break
+		var arrow: Node3D = load("res://scripts/world/arrow.gd").new()
+		arrow.shooter = _player
+		arrow.velocity = Vector3(0, -20, 0)
+		arrow.position = _ground(8, 8) + Vector3(0, 2, 0)
+		_world.add_child(arrow)
+		await _frames(15)
+	_inv.add("stone_pickaxe")
+	_inv.bag().at(_inv.bag().find("stone_pickaxe"))["wear"] = 7
+	await _throw_away("stone_pickaxe")
 	_world.weather.change_to("rain", 100.0)
 	_world.difficulty = "hard"
 	_check(_world.save_game(), "the game can be saved")
@@ -698,6 +877,9 @@ func _test_save() -> void:
 	_check(_inv.is_spoiled(_inv.bag().find("raw_meat")), "the rotten meat is still rotten")
 	_check(_world.story.journal.won and _world.story.journal.job == 1, "the story is back")
 	_check(_world.weather.raining and _world.difficulty == "hard", "the rain and the difficulty too")
+	_check(_lying("arrow").size() == 1, "the arrow still lies there")
+	var pickaxes := _lying("stone_pickaxe")
+	_check(pickaxes.size() == 1 and pickaxes[0].get("wear") == 7, "and the thrown pickaxe, as worn as before")
 	var back: Node3D
 	for node in _world.structures():
 		if node.get_meta("structure") == "Gate":

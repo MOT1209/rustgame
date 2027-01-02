@@ -10,6 +10,13 @@ const MODEL_SIZE := 0.55  # the longest side, in metres
 @export var item_id := "food"
 @export var amount := 1
 
+## A tool keeps its wear on the ground, and food its age (< 0 = fresh).
+var wear := 0
+var born := -1.0
+## Just thrown away: not taken back until the player has walked off.
+var waits := false
+
+var _told := false
 var _base_y := 0.0
 var _time := 0.0
 var _model_holder: Node3D
@@ -47,13 +54,25 @@ func _try_collect() -> void:
 	if player == null:
 		return
 	if global_position.distance_to(player.global_position) > COLLECT_RADIUS:
+		waits = false
+		_told = false
+		return
+	if waits:
 		return
 	if item_id == "backpack":
 		Sound.play("pickup")
 		Inventory.grant_backpack()
 		queue_free()
 		return
-	if Inventory.add(item_id, amount):
+	var stack := {"id": item_id, "count": amount, "wear": wear}
+	if born >= 0.0:
+		stack["born"] = born
+	var taken := Inventory.add_stack(stack)
+	amount -= taken
+	if amount <= 0:
 		Sound.play("pickup")
 		GameEvents.show_message(tr("أخذت: %s") % Texts.item(Inventory.resolve_id(item_id)))
 		queue_free()
+	elif not _told:
+		_told = true  # once, not in every frame while standing on it
+		GameEvents.show_message("الحقيبة ممتلئة!")

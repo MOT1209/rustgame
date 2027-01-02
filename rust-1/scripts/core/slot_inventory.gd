@@ -111,6 +111,27 @@ func add(id: String, amount: int = 1) -> int:
 	return amount - left
 
 
+## Puts back a stack that lay on the ground, with its wear and its age.
+## Returns the amount added.
+func add_stack(stack: Dictionary) -> int:
+	var id: String = stack.get("id", "")
+	var amount := int(stack.get("count", 0))
+	if not _known(id) or amount <= 0:
+		return 0
+	if stack_limit(id) == 1:
+		var to := _place_for(id, 0, max_slots)
+		if to < 0:
+			return 0
+		items.append(_copy(stack, 1, to))
+		return 1
+	var born := float(stack.get("born", clock))
+	var left := amount - _fill(id, amount, 0, max_slots, born)
+	var parts := [[0, belt], [belt, max_slots]] if is_handy(id) else [[belt, max_slots], [0, belt]]
+	for part in parts:
+		left -= _place(id, left, part[0], part[1], born)
+	return amount - left
+
+
 ## Tops up the stacks that are there already. Returns the amount added.
 func _fill(id: String, amount: int, low: int, high: int, born: float) -> int:
 	var left := amount

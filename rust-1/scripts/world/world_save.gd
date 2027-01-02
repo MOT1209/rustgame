@@ -54,8 +54,28 @@ static func capture(world: Node) -> Dictionary:
 		"played": SlotInventory.clock,
 		"night": world.wildlife.save_night(),
 		"spawn": _to_dict(player._spawn_pos),
+		"dropped": _dropped(world),
 	}
 	return data
+
+
+## What lies on the ground, and the arrows that are still in the air.
+static func _dropped(world: Node) -> Array:
+	var out := []
+	for thing: Node3D in world.get_tree().get_nodes_in_group("dropped"):
+		if thing.is_queued_for_deletion():
+			continue
+		var entry := {"id": thing.item_id, "count": thing.amount, "position": _to_dict(thing.position)}
+		if thing.wear > 0:
+			entry["wear"] = thing.wear
+		if thing.born >= 0.0:
+			entry["born"] = thing.born
+		out.append(entry)
+	for arrow: Node3D in world.get_tree().get_nodes_in_group("flying"):
+		var at := arrow.position
+		at.y = maxf(world.terrain.height_at(at.x, at.z), 0.0)
+		out.append({"id": arrow.ammo, "count": 1, "position": _to_dict(at)})
+	return out
 
 
 ## The part that must be known BEFORE the world is filled.
@@ -89,6 +109,11 @@ static func restore(world: Node, data: Dictionary) -> void:
 	for entry in data["buildings"]["structures"]:
 		if entry is Dictionary:
 			_restore_structure(world, entry)
+	var dropped = extra.get("dropped")
+	if dropped is Array:
+		for entry in dropped:
+			if entry is Dictionary and entry.get("id") is String and int(entry.get("count", 0)) > 0:
+				world.drop_item(entry, _to_vector(entry.get("position"))).waits = true
 	if extra.get("night") is Dictionary:
 		world.wildlife.load_night(extra["night"])
 	var player: Node3D = world.player
