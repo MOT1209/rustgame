@@ -771,7 +771,11 @@ func _test_animals() -> void:
 	await _frames(3)
 	_check(not guard._sees_player(), "but not through a fence")
 	fence.free()
-	await _frames(300)
+	# Shots miss by chance: wait for a hit, not for a fixed few seconds.
+	for i in 1200:
+		if _player.health < 100.0:
+			break
+		await physics_frame
 	_check(_player.health < 100.0, "he shoots (%.0f)" % _player.health)
 	guard.free()
 	_world.wildlife.enabled = true
