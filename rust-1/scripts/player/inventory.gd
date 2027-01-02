@@ -168,6 +168,21 @@ func add_up_to(item: String, amount: int) -> int:
 	return _moved(_inv.add(resolve_id(item), amount))
 
 
+## A stack from the ground: as much of it as fits. Shows no message.
+func add_stack(stack: Dictionary) -> int:
+	var copy := stack.duplicate()
+	copy["id"] = resolve_id(stack["id"])
+	return _moved(_inv.add_stack(copy))
+
+
+## Takes a whole stack out of the bag, to lay it on the ground.
+func take_stack(slot: int) -> Dictionary:
+	var stack := _inv.at(slot).duplicate()
+	if not stack.is_empty():
+		_moved(_inv.take(slot, stack["count"]))
+	return stack
+
+
 ## Parts of the radio go into the journal, so they can never be lost.
 static func _is_story_item(id: String) -> bool:
 	return Items.get_item(id).get("category", "") == "Quest"

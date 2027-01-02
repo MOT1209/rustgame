@@ -82,6 +82,8 @@
 	"لا يمكن البناء على الشارع": "You cannot build on the road",
 	"المكان محجوز": "This spot is taken",
 	"أزل ما يسد المكان أولًا": "Clear what blocks the spot first",
+	"المكان مشغول": "Something is in the way",
+	"ارمِه": "Drop",
 	"بيتك يتآكل! ضع مواد في خزانة الحماية": "Your house is decaying! Put materials in the cupboard",
 	"نمت حتى الصباح": "You slept until morning",
 	"تحتاج %s": "You need %s",
