@@ -31,6 +31,7 @@ const PIECES := {
 const ORDER := ["foundation", "wall", "window", "door", "floor", "stairs", "roof", "cupboard"]
 const WALLS := ["wall", "window", "door"]
 const SIDES := [Vector2i(0, 1), Vector2i(1, 0), Vector2i(0, -1), Vector2i(-1, 0)]
+const DIAGONALS := [Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, -1), Vector2i(-1, 1)]
 
 static var _tiers: Array = []
 
@@ -227,9 +228,10 @@ func options(piece: String, turn := 0, near := Callable()) -> Array:
 
 
 ## The height that a foundation must share with its neighbours, or NAN.
+## Corner to corner counts too, or the piece between them can only match one.
 func neighbour_base(cell: Vector2i) -> float:
-	for side: Vector2i in SIDES:
-		var slot = slots.get(key_of("foundation", cell + side, 0, 0))
+	for step: Vector2i in SIDES + DIAGONALS:
+		var slot = slots.get(key_of("foundation", cell + step, 0, 0))
 		if slot != null:
 			return slot["base"]
 	return NAN
