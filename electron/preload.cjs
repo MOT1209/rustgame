@@ -6,6 +6,8 @@
 // No Node APIs leak into the page.
 // ============================================================
 
-// Runs in an isolated world but shares `window`: visible to page,
-// invisible to Node. Assigned before any page script executes.
-window.RASHID_RUNTIME = 'electron';
+const { contextBridge } = require('electron');
+
+// With contextIsolation the preload has its own `window`; only the bridge
+// reaches the page. Exposed before any page script executes.
+contextBridge.exposeInMainWorld('RASHID_RUNTIME', 'electron');

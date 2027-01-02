@@ -1,119 +1,202 @@
-"""Makes every sound of the game from noise and sine waves, so there is nothing
-to license. Run from the project folder: python tools/make_sounds.py"""
+#!/usr/bin/env python3
+"""Makes every sound of the game from plain maths, so nothing needs a licence.
+
+    python3 rust-1/tools/make_sounds.py        (needs numpy and ffmpeg)
+
+Writes assets/sounds/*.ogg. The same numbers always give the same sounds.
+"""
+import subprocess
 import wave
+from pathlib import Path
+
 import numpy as np
 
-RATE = 22050
+RATE = 32000
+OUT = Path(__file__).resolve().parent.parent / "assets" / "sounds"
 rng = np.random.default_rng(7)
 
 
-def t(s): return np.arange(int(RATE * s)) / RATE
-def noise(s): return rng.uniform(-1, 1, int(RATE * s))
-def decay(s, k): return np.exp(-k * t(s))
-def tone(freq, s, shape=np.sin):
-    f = np.broadcast_to(freq, (int(RATE * s),))
-    return shape(2 * np.pi * np.cumsum(f) / RATE)
-def low(x, k):
-    """Moving average: takes the sharp highs away."""
-    return np.convolve(x, np.ones(k) / k, "same")
-def high(x, k): return x - low(x, k)
-def saw(p): return 2 * ((p / (2 * np.pi)) % 1) - 1
-def fade(x, a=0.005, b=0.03):
-    x = x.copy(); n = max(1, int(RATE * a)); m = max(1, int(RATE * b))
-    x[:n] *= np.linspace(0, 1, n); x[-m:] *= np.linspace(1, 0, m); return x
-def mix(s, *parts):
-    out = np.zeros(int(RATE * s))
-    for at, x in parts:
-        i = int(RATE * at); n = min(len(x), len(out) - i); out[i:i + n] += x[:n]
+def t(seconds):
+    return np.arange(int(RATE * seconds)) / RATE
+
+
+def noise(seconds, low=0.0, high=16000.0):
+    """White noise between two frequencies."""
+    n = int(RATE * seconds)
+    spectrum = np.fft.rfft(rng.standard_normal(n))
+    f = np.fft.rfftfreq(n, 1 / RATE)
+    spectrum *= 1 / (1 + (f / high) ** 4) * (1 - 1 / (1 + (f / max(low, 1e-6)) ** 4) if low else 1)
+    x = np.fft.irfft(spectrum, n)
+    return x / np.abs(x).max()
+
+
+def fade(x, attack, decay):
+    """Rises in `attack` seconds, then dies away."""
+    at = np.arange(len(x)) / RATE
+    return x * np.minimum(1, at / max(attack, 1e-4)) * np.exp(-np.maximum(0, at - attack) / decay)
+
+
+def tone(freq, seconds, harmonics=(1.0,)):
+    """A tone; freq may be a curve over time."""
+    at = t(seconds)
+    phase = 2 * np.pi * np.cumsum(np.broadcast_to(freq, at.shape)) / RATE
+    return sum(a * np.sin(phase * (i + 1)) for i, a in enumerate(harmonics)) / sum(harmonics)
+
+
+def curve(*points, seconds):
+    """Straight lines between evenly spaced values."""
+    return np.interp(np.linspace(0, 1, int(RATE * seconds)), np.linspace(0, 1, len(points)), points)
+
+
+def mix(*parts):
+    """Adds sounds that start at different times: (start, sound) or sound."""
+    parts = [p if isinstance(p, tuple) else (0.0, p) for p in parts]
+    out = np.zeros(max(int(s * RATE) + len(x) for s, x in parts))
+    for s, x in parts:
+        out[int(s * RATE):int(s * RATE) + len(x)] += x
     return out
-def save(name, x, loud=0.8, loop=False):
-    if not loop: x = fade(x)
-    x = x / max(1e-6, np.abs(x).max()) * loud
-    with wave.open(f"assets/sounds/{name}.wav", "wb") as f:
-        f.setnchannels(1); f.setsampwidth(2); f.setframerate(RATE)
-        f.writeframes((x * 32767).astype("<i2").tobytes())
-def round_loop(x, s=0.6):
-    """Blends the end into the start so the loop has no seam."""
-    n = int(RATE * s); k = np.linspace(0, 1, n)
-    head = x[:n] * k + x[-n:] * (1 - k)
-    return np.concatenate([head, x[n:-n]])
 
 
-# --- tools and things ---
-save("chop", low(noise(.22), 9) * decay(.22, 26) + tone(150 * decay(.22, 6), .22) * decay(.22, 22), .9)
-save("stone", high(noise(.2), 5) * decay(.2, 38) * .7 + tone(820, .2) * decay(.2, 45) * .5 + tone(210, .2) * decay(.2, 30), .8)
-save("metal", sum(tone(f, .5) * decay(.5, k) for f, k in [(1240, 11), (1873, 15), (2710, 21), (410, 18)]) + high(noise(.5), 4) * decay(.5, 50), .6)
-save("leaves", high(noise(.28), 7) * decay(.28, 15) * (1 + .6 * np.sin(2 * np.pi * 31 * t(.28))), .45)
-save("break", mix(.5, (0, low(noise(.4), 6) * decay(.4, 13)), (.06, low(noise(.3), 4) * decay(.3, 22)), (.13, tone(95, .3) * decay(.3, 14))), .9)
-save("place", mix(.3, (0, tone(130 * decay(.3, 5), .3) * decay(.3, 18)), (0, low(noise(.2), 8) * decay(.2, 30))), .8)
-save("craft", mix(.5, (0, tone(660, .16) * decay(.16, 14)), (.1, tone(880, .18) * decay(.18, 12)), (.2, tone(1320, .3) * decay(.3, 10))), .45)
-save("pickup", mix(.22, (0, tone(520, .1) * decay(.1, 18)), (.06, tone(780, .16) * decay(.16, 18))), .4)
-save("click", high(noise(.04), 3) * decay(.04, 130), .4)
-save("card", mix(.5, (0, tone(1400, .1)), (.16, tone(1400, .1)), (.3, tone(2100, .18))), .3)
-save("deny", tone(190, .3, lambda p: np.sign(np.sin(p))) * decay(.3, 5), .25)
-save("door", mix(.5, (0, low(tone(np.linspace(260, 170, int(RATE * .3)), .3, saw) * .3 * (.6 + .4 * np.sin(2 * np.pi * 17 * t(.3))), 6)), (.3, tone(90, .2) * decay(.2, 20))), .6)
-save("eat", mix(.55, *[(x, low(noise(.1), 5) * decay(.1, 34)) for x in (0, .17, .34)]), .6)
-save("drink", mix(.6, *[(x, tone(np.linspace(300, 520, int(RATE * .1)), .1) * decay(.1, 18)) for x in (0, .18, .36)]), .5)
-save("step", low(noise(.12), 12) * decay(.12, 34), .35)
-save("step_wood", mix(.14, (0, tone(115, .12) * decay(.12, 34)), (0, low(noise(.1), 7) * decay(.1, 48) * .5)), .4)
-save("splash", low(noise(.45), 4) * decay(.45, 9), .5)
+def voice(pitch, seconds, rough, formants, breath=0.15):
+    """Something like a throat: a buzzing tone through a few resonances."""
+    n = int(RATE * seconds)
+    wobble = np.interp(np.arange(n), np.arange(0, n, 400), rng.standard_normal(len(np.arange(0, n, 400))))
+    buzz = tone(pitch * (1 + rough * wobble), seconds, [1 / (i + 1) for i in range(24)]) + breath * noise(seconds, 200, 6000)
+    spectrum = np.fft.rfft(buzz)
+    f = np.fft.rfftfreq(n, 1 / RATE)
+    shape = sum(a / (1 + ((f - c) / w) ** 2) for c, w, a in formants)
+    return np.fft.irfft(spectrum * shape, n)
 
-# --- weapons ---
-save("swing", low(noise(.24), 7) * np.sin(np.pi * t(.24) / .24) ** 2, .4)
-save("punch", mix(.2, (0, tone(140 * decay(.2, 8), .2) * decay(.2, 24)), (0, low(noise(.1), 10) * decay(.1, 36))), .9)
-save("draw", low(tone(np.linspace(140, 260, int(RATE * .5)), .5, saw), 8) * (.5 + .5 * np.sin(2 * np.pi * 23 * t(.5))) * .5, .25)
-save("bow", mix(.35, (0, tone(190, .35) * decay(.35, 18)), (0, high(noise(.2), 6) * decay(.2, 24) * .5)), .7)
-save("stick", mix(.16, (0, tone(230, .14) * decay(.14, 38)), (0, noise(.03) * .4)), .7)
-save("shot", mix(.7, (0, noise(.12) * decay(.12, 26) * 1.4), (0, low(noise(.7), 14) * decay(.7, 8) * 1.5), (0, tone(85 * decay(.4, 4), .4) * decay(.4, 11))), .95)
 
-# --- voices ---
-def voice(f, s, rough=.15, k=8): return low(tone(f * (1 + rough * low(noise(s), 90) * 3), s, saw), k)
-n = lambda s: int(RATE * s)
-bend = np.concatenate([np.linspace(280, 520, n(.45)), np.linspace(520, 500, n(.9)), np.linspace(500, 330, n(.65))])
-howl = (tone(bend * (1 + .012 * np.sin(2 * np.pi * 5.5 * t(2.0))[:len(bend)]), len(bend) / RATE) + .25 * tone(bend * 2, len(bend) / RATE))
-save("howl", howl * np.interp(np.linspace(0, 1, len(howl)), [0, .1, .7, 1], [0, 1, .8, 0]), .7)
-save("growl", voice(70, 1.2, .3, 14) * (.6 + .4 * np.sin(2 * np.pi * 27 * t(1.2))) * np.sin(np.pi * t(1.2) / 1.2), .9)
-save("snort", mix(.5, (0, low(noise(.18), 6) * decay(.18, 12)), (.22, low(noise(.26), 8) * decay(.26, 9))), .7)
-save("bite", mix(.3, (0, voice(120, .2, .3) * decay(.2, 10)), (.09, high(noise(.08), 4) * decay(.08, 50))), .8)
-save("hurt_animal", voice(np.linspace(420, 220, n(.35)), .35, .2) * decay(.35, 6), .7)
-save("hurt", low(tone(np.linspace(230, 140, n(.28)), .28, saw), 12) * decay(.28, 8) + low(noise(.28), 12) * decay(.28, 14) * .4, .7)
-save("fall", mix(.5, (0, tone(75, .35) * decay(.35, 12)), (.05, low(noise(.3), 12) * decay(.3, 13))), .8)
-save("alert", mix(.6, (0, tone(620, .14)), (.2, tone(620, .14)), (.4, tone(820, .18))), .3)
-save("geiger", mix(.5, *[(x, high(noise(.008), 3)) for x in np.sort(rng.uniform(0, .48, 9))]), .35)
-save("thunder", low(noise(3.2), 60) * np.interp(t(3.2), [0, .08, .5, .9, 3.2], [0, 1, .4, .8, 0]), .95)
-save("win", mix(1.2, *[(i * .12, tone(f, .6) * decay(.6, 5)) for i, f in enumerate([523, 659, 784, 1047])]), .45)
+def hull(x, attack, release):
+    at = np.arange(len(x)) / RATE
+    return x * np.minimum(1, at / attack) * np.minimum(1, (at[-1] - at) / release)
 
-# --- background, as loops ---
-S = 8.0
-slow = lambda s, a, b, k: a + b * low(noise(s), int(RATE * k)) / max(1e-6, np.abs(low(noise(s), int(RATE * k))).max())
-save("wind", round_loop(low(noise(S), 28) * slow(S, .6, .4, .7)), .5, True)
-save("rain", round_loop(high(noise(S), 9) * .5 + low(noise(S), 5) * .5), .45, True)
-fire = low(noise(5.0), 30) * .6
-for x in rng.uniform(0, 4.9, 60):
-    c = high(noise(.02), 3) * decay(.02, 160) * rng.uniform(.3, 1); i = int(x * RATE); fire[i:i + len(c)] += c * .5
-save("fire", round_loop(fire), .5, True)
-crick = np.zeros(n(6.0))
-for who, f in enumerate([4100, 3650, 4600]):
-    for k in np.arange(.2 + who * .31, 5.5, .95 + who * .27):
-        c = tone(f, .34) * (np.sin(2 * np.pi * 26 * t(.34)) > 0) * np.sin(np.pi * t(.34) / .34) * (.5 - .12 * who); i = int(k * RATE); crick[i:i + len(c)] += c
-save("crickets", low(crick, 2), .3, True)
-birds = np.zeros(n(9.0))
-for k in [.4, .75, 2.3, 4.1, 4.4, 4.7, 6.6, 7.9]:
-    f0 = rng.uniform(2300, 3600); s = .14
-    c = tone(f0 + rng.uniform(300, 800) * np.sin(np.pi * t(s) / s * rng.integers(1, 3)), s) * np.sin(np.pi * t(s) / s) * rng.uniform(.3, 1); i = int(k * RATE); birds[i:i + len(c)] += c
-save("birds", birds, .25, True)
 
-# --- music: slow chords and a few plucked notes ---
-L = 38.4; bar = 4.8; song = np.zeros(n(L))
-chords = [(110, 164.8, 220, 261.6), (87.3, 174.6, 220, 261.6), (130.8, 164.8, 196, 261.6), (98, 146.8, 196, 246.9)] * 2
-scale = [440, 523.3, 587.3, 659.3, 784, 880]
-for i, ch in enumerate(chords):
-    s = bar * 1.25; env = np.interp(t(s), [0, 1.5, bar, s], [0, 1, .8, 0])
-    for f in ch:
-        pad = (tone(f * 1.002, s) + tone(f * .998, s) + .3 * tone(f * 2, s)) * env * .16
-        idx = (int(i * bar * RATE) + np.arange(len(pad))) % len(song); song[idx] += pad
-    for beat in (0.0, 1.2, 1.8, 3.0, 3.6):
-        if rng.random() < .72:
-            f = scale[rng.integers(0, 6)]; p = (tone(f, 1.6) + .35 * tone(f * 2, 1.6)) * decay(1.6, 3.2) * .22
-            idx = (int((i * bar + beat) * RATE) + np.arange(len(p))) % len(song); song[idx] += p
-save("music", song, .6, True)
+def loop(x, seconds=1.0):
+    """Blends the end into the start, so it repeats without a click."""
+    k = int(RATE * seconds)
+    ramp = np.linspace(0, 1, k)
+    head = x[:k] * np.sqrt(ramp) + x[-k:] * np.sqrt(1 - ramp)
+    return np.concatenate([head, x[k:-k]])
+
+
+def pluck(freq, seconds=1.6, bright=0.5):
+    return fade(tone(freq, seconds, [1, bright * 0.5, bright * 0.3, bright * 0.12]), 0.005, seconds * 0.28)
+
+
+def pad(freq, seconds):
+    x = sum(tone(freq * d, seconds, [1, 0.35, 0.12]) for d in (0.997, 1.0, 1.004)) / 3
+    return hull(x, seconds * 0.35, seconds * 0.45)
+
+
+NOTE = {n: 220.0 * 2 ** (i / 12) for i, n in enumerate(["A", "A#", "B", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#"])}
+
+
+def hz(name):
+    """"A3" -> 220"""
+    octave = int(name[-1]) - 3 - (0 if name[:-1] in ("A", "A#", "B") else 1)
+    return NOTE[name[:-1]] * 2.0 ** octave
+
+
+def day_music():
+    bar = 4.0
+    chords = [("A3", "C4", "E4"), ("F3", "A3", "C4"), ("C3", "G3", "E4"), ("G3", "B3", "D4")] * 2
+    tune = ["E4", "", "A4", "G4", "", "E4", "C4", "", "G4", "", "E4", "D4", "", "", "D4", "E4"] * 2
+    parts = [(i * bar, 0.28 * pad(hz(n), bar * 1.35)) for i, chord in enumerate(chords) for n in chord]
+    parts += [(i * bar / 2, 0.34 * pluck(hz(n))) for i, n in enumerate(tune) if n]
+    parts += [(i * bar + k * 0.5, 0.10 * pluck(hz(chord[k % 3]) * 2, 1.0)) for i, chord in enumerate(chords) for k in range(1, 8, 2)]
+    return loop(mix(*parts)[:int(RATE * (bar * 8 + 1.0))])
+
+
+def night_music():
+    bar = 6.0
+    chords = [("A2", "E3", "C4"), ("F2", "C3", "G#3"), ("D2", "A3", "F4"), ("E2", "B3", "G#3")]
+    parts = [(i * bar, 0.30 * pad(hz(n), bar * 1.4)) for i, chord in enumerate(chords) for n in chord]
+    parts += [(i * 1.5, 0.30 * fade(tone(curve(70, 42, seconds=0.5), 0.5), 0.005, 0.14)) for i in range(16) if i % 4 in (0, 1)]
+    parts += [(s, 0.16 * pluck(hz(n), 2.4, 0.2)) for s, n in [(3, "C5"), (4.5, "B4"), (9, "G#4"), (15, "A4"), (16.5, "F4"), (21, "E4")]]
+    return loop(mix(*parts)[:int(RATE * (bar * 4 + 1.0))])
+
+
+def rain():
+    drops = mix(*[(rng.uniform(0, 6.8), rng.uniform(0.1, 0.5) * fade(tone(rng.uniform(900, 3200), 0.03), 0.001, 0.006)) for _ in range(420)])
+    bed = noise(7.0, 500, 7000)
+    return loop(0.5 * bed + 0.6 * np.pad(drops, (0, max(0, len(bed) - len(drops))))[:len(bed)])
+
+
+def fire():
+    bed = 0.25 * noise(4.0, 60, 500)
+    pops = mix(*[(rng.uniform(0, 3.8), rng.uniform(0.2, 1.0) * fade(noise(0.05, 800, 6000), 0.001, 0.008)) for _ in range(46)])
+    return loop(bed + 0.7 * np.pad(pops, (0, max(0, len(bed) - len(pops))))[:len(bed)], 0.5)
+
+
+def night():
+    at = t(8.0)
+    crickets = np.sin(2 * np.pi * 4300 * at) * (np.sin(2 * np.pi * 27 * at) > 0) * (np.sin(2 * np.pi * 0.7 * at) > 0.2)
+    wind = noise(8.0, 80, 420) * (0.6 + 0.4 * np.sin(2 * np.pi * at / 8.0))
+    return loop(0.10 * crickets + 0.5 * wind)
+
+
+def sounds():
+    thud = lambda f=90, s=0.22: fade(tone(curve(f * 1.8, f * 0.6, seconds=s), s), 0.002, 0.06)
+    return {
+        "swing": hull(noise(0.20, 500, 2600), 0.08, 0.10) * 0.6,
+        "hit": mix(thud(120), 0.7 * fade(noise(0.10, 300, 3500), 0.001, 0.02)),
+        "hurt": mix(thud(80), 0.5 * hull(voice(curve(190, 120, seconds=0.26), 0.26, 0.03, [(650, 120, 1), (1100, 150, 0.6)]), 0.01, 0.12)),
+        "clang": mix(*[fade(tone(f, 0.7), 0.001, 0.12) * a for f, a in ((1180, 0.5), (1873, 0.4), (2790, 0.3), (4120, 0.2))], 0.4 * fade(noise(0.05, 1500), 0.001, 0.01)),
+        "bow_draw": hull(noise(0.45, 250, 900) * (np.sin(2 * np.pi * 34 * t(0.45)) > 0.2), 0.05, 0.1) * 0.5,
+        "bow_shoot": mix(fade(tone(curve(260, 150, seconds=0.25), 0.25, (1, 0.5, 0.3)), 0.001, 0.05), 0.5 * hull(noise(0.16, 900, 5000), 0.01, 0.12)),
+        "arrow_land": mix(thud(190, 0.14), 0.5 * fade(tone(420, 0.18), 0.001, 0.05)),
+        "chop": mix(thud(150, 0.16), 0.9 * fade(noise(0.09, 500, 3200), 0.001, 0.018)),
+        "mine": mix(0.6 * fade(tone(2100, 0.22, (1, 0.6, 0.4)), 0.001, 0.03), fade(noise(0.10, 900, 7000), 0.001, 0.016)),
+        "break": mix(thud(70, 0.4), fade(noise(0.5, 150, 2600), 0.002, 0.11)),
+        "tree": mix(fade(noise(0.9, 120, 1400) * (rng.random(int(RATE * 0.9)) > 0.5), 0.3, 0.25), (0.65, 1.4 * thud(55, 0.5))),
+        "door": mix(0.5 * hull(tone(curve(240, 330, 260, seconds=0.35), 0.35, (1, 0.8, 0.6, 0.4)), 0.08, 0.1), (0.28, thud(110, 0.2))),
+        "build": mix(thud(140, 0.15), (0.13, thud(170, 0.15)), 0.4 * fade(noise(0.25, 700, 4000), 0.001, 0.03)),
+        "craft": mix(*[(i * 0.09, 0.5 * pluck(f, 0.5, 0.8)) for i, f in enumerate((523, 659, 784))]),
+        "pickup": mix(0.5 * pluck(660, 0.25), (0.06, 0.5 * pluck(990, 0.35))),
+        "click": 0.4 * fade(tone(900, 0.05), 0.001, 0.010),
+        "goal": mix(*[(i * 0.12, 0.5 * pluck(f, 1.0, 0.7)) for i, f in enumerate((523, 659, 784, 1047))]),
+        "win": mix(*[(i * 0.22, 0.45 * pluck(f, 1.8, 0.8)) for i, f in enumerate((392, 523, 659, 784, 1047))], (0.9, 0.5 * mix(*[pad(f, 3.2) for f in (262, 330, 392, 523)]))),
+        "eat": mix(*[(i * 0.17, fade(noise(0.11, 300, 2400), 0.01, 0.03)) for i in range(3)]) * 0.7,
+        "drink": mix(*[(i * 0.20, 0.6 * hull(tone(curve(260, 520, seconds=0.13), 0.13), 0.02, 0.05)) for i in range(3)]),
+        "step_grass": 0.5 * fade(noise(0.13, 700, 4200), 0.02, 0.03),
+        "step_hard": mix(0.6 * thud(150, 0.10), 0.3 * fade(noise(0.06, 400, 2600), 0.001, 0.012)),
+        "splash": hull(noise(0.45, 350, 3200), 0.04, 0.35) * 0.7,
+        "growl": hull(voice(curve(70, 95, 64, seconds=0.75), 0.75, 0.12, [(320, 90, 1), (760, 160, 0.5)], 0.5), 0.10, 0.25),
+        "howl": hull(voice(curve(260, 430, 470, 455, 300, seconds=2.4), 2.4, 0.006, [(520, 160, 1), (1050, 220, 0.35)], 0.05), 0.35, 0.8),
+        "roar": hull(voice(curve(95, 130, 110, 62, seconds=1.3), 1.3, 0.14, [(420, 140, 1), (900, 200, 0.7), (1900, 400, 0.25)], 0.7), 0.08, 0.5),
+        "shout": hull(voice(curve(150, 215, 170, seconds=0.45), 0.45, 0.03, [(720, 110, 1), (1180, 140, 0.8), (2500, 300, 0.3)]), 0.03, 0.15),
+        "hurt_animal": hull(voice(curve(520, 700, 380, seconds=0.28), 0.28, 0.03, [(900, 260, 1), (1700, 300, 0.5)]), 0.01, 0.14),
+        "hurt_person": hull(voice(curve(200, 165, seconds=0.24), 0.24, 0.03, [(600, 110, 1), (1050, 140, 0.7)]), 0.01, 0.12),
+        "death_animal": hull(voice(curve(430, 300, 150, seconds=0.8), 0.8, 0.05, [(700, 220, 1), (1400, 260, 0.4)]), 0.02, 0.5),
+        "death_person": hull(voice(curve(190, 150, 85, seconds=0.9), 0.9, 0.04, [(560, 120, 1), (980, 150, 0.6)], 0.3), 0.02, 0.5),
+        "horn": hull(tone(curve(174, 176, 220, 220, 220, seconds=1.8), 1.8, (1, 0.8, 0.6, 0.45, 0.3, 0.2)), 0.12, 0.6),
+        "thunder": mix(fade(noise(3.0, 25, 260), 0.05, 0.9), 0.5 * fade(noise(0.5, 100, 1800), 0.01, 0.12)),
+        "rain": rain(), "fire": fire(), "night": night(),
+        "music_day": day_music(), "music_night": night_music(),
+        # New ones come last, so the noise of the others stays the same.
+        "shot": mix(1.2 * thud(75, 0.35), fade(noise(0.5, 200, 9000), 0.001, 0.05), 0.4 * fade(noise(0.7, 80, 900), 0.002, 0.16)),
+        "deny": mix(0.5 * hull(tone(190, 0.14, (1, 0.6, 0.4)), 0.01, 0.03), (0.18, 0.5 * hull(tone(150, 0.2, (1, 0.6, 0.4)), 0.01, 0.05))),
+        "geiger": mix(*[(s, fade(noise(0.012, 1800, 9000), 0.0005, 0.003)) for s in (0.0, 0.05, 0.16, 0.19, 0.33)]),
+    }
+
+
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    for name, x in sounds().items():
+        x = np.clip(x / np.abs(x).max() * 0.85, -1, 1)
+        raw = OUT / (name + ".wav")
+        with wave.open(str(raw), "wb") as f:
+            f.setnchannels(1)
+            f.setsampwidth(2)
+            f.setframerate(RATE)
+            f.writeframes((x * 32767).astype("<i2").tobytes())
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(raw), "-c:a", "libvorbis", "-q:a", "3",
+                        "-map_metadata", "-1", "-fflags", "+bitexact", "-flags:a", "+bitexact", str(raw.with_suffix(".ogg"))], check=True)
+        raw.unlink()
+        print(name, round(len(x) / RATE, 2), "s")
+
+
+if __name__ == "__main__":
+    main()

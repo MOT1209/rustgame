@@ -32,8 +32,8 @@
 | `storage.js` (صندوق 12 خانة) | ✗ |
 | `items.js` (37 عنصراً + حدود التكديس) | 7 عناصر ثابتة بسعة |
 | `resources.js` (7 عقد + أداة ×2 + respawn) | جزئي |
-| `animals.ts` (ذئب/دب + نهب الجثة) | ✗ |
-| `smelting.js` (الفرن) | ✗ |
+| `animals.ts` (ذئب/دب + نهب الجثة) | ✅ `core/creatures.gd` + `world/creature*.gd` |
+| `smelting.js` (الفرن) | ✅ `core/processor.gd` |
 | `spoilage.js` (التلف) | ✗ |
 | `weather.js` + `day-night.js` | ✗ |
 | `pois.js` (بوصلة/خريطة) | ✗ |
@@ -73,8 +73,8 @@ assert_eq(actual, expected, "label")
 | G5 | المخزون (حدود التكديس + صندوق 12) | `js/inventory/storage.js` | `scripts/core/inventory.gd` | `tests/test_inventory.gd` |
 | G6 | الصناعة (تحقّق⇒استهلاك⇒منح) | `js/crafting/recipes.js` | `scripts/core/crafting.gd` | `tests/test_crafting.gd` |
 | G7 | الحفظ v5 (A/B + ترحيل) | `js/save/save-system.ts` | `scripts/core/save_system.gd` | `tests/test_save.gd` |
-| G8 | الحيوانات (ضرر الأداة + نهب مرة واحدة) | `js/world/animals.ts` | `scripts/core/animals.gd` | `tests/test_animals.gd` |
-| G9 | الصهر | `js/world/smelting.js` | `scripts/core/smelting.gd` | `tests/test_smelting.gd` |
+| G8 | الحيوانات (ضرر الأداة + نهب مرة واحدة) | `js/world/animals.ts` | `scripts/core/creatures.gd` | `tests/test_island.gd` |
+| G9 | الصهر | `js/world/smelting.js` | `scripts/core/processor.gd` | `tests/test_island.gd` |
 | G10 | التلف | `js/inventory/spoilage.js` | `scripts/core/spoilage.gd` | `tests/test_spoilage.gd` |
 | G11 | طبقات البناء | `js/game.js` (BUILDING_TIERS) | `scripts/core/building_tiers.gd` | `tests/test_building.gd` |
 | G12 | البوصلة/الخريطة | `js/world/pois.js` | `scripts/core/pois.gd` | `tests/test_pois.gd` |

@@ -1,1 +1,1 @@
-{"buildNumber":16,"changelog":"Phase 2: animal combat with tool damage and corpse looting, smelting ore into fragments at the campfire, food spoilage with a persisted rot clock (save v4), contextual E button for touch, compass + minimap","releaseDate":"2026-10-20","version":"1.2.0"}
+{"buildNumber":17,"changelog":"Fixes: game view no longer lost after opening the bag many times, doors work after loading a save, buildings stand on the terrain, monument crates can be looted, compass and minimap are right in every direction","releaseDate":"2027-01-01","version":"1.2.1"}

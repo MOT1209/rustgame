@@ -28,6 +28,41 @@ static func show(mesh: Mesh, outline := 0.03) -> MeshInstance3D:
 	return node
 
 
+## The finished builder inside a plain node, so that parts can be added to it.
+static func in_node(b: MeshBuilder, outline := 0.014) -> Node3D:
+	var node := Node3D.new()
+	node.add_child(b.node(outline))
+	return node
+
+
+## A moving part of an animal or a person: a named node that turns around `at`.
+static func joint(root: Node3D, joint_name: String, at: Vector3, b: MeshBuilder, outline := 0.012) -> Node3D:
+	var node := in_node(b, outline)
+	node.name = joint_name
+	node.position = at
+	root.add_child(node)
+	return node
+
+
+## Adds parts that shine by themselves: embers, lamps, flames.
+static func glow(root: Node3D, b: MeshBuilder, color: Color, energy := 0.9) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = b.build()
+	node.material_override = MeshBuilder.material(0.0, color, energy)
+	root.add_child(node)
+	return node
+
+
+static func flame(root: Node3D, at: Vector3, size: float) -> MeshInstance3D:
+	var b := MeshBuilder.new()
+	b.cone(Vector3.ZERO, 0.16 * size, 0.0, 0.42 * size, 7, Color(1.0, 0.50, 0.12), Basis.IDENTITY, 0.25)
+	b.cone(Vector3(0.05, 0, 0.05) * size, 0.10 * size, 0.0, 0.30 * size, 6, Color(1.0, 0.80, 0.25))
+	var node := glow(root, b, Color(0.9, 0.35, 0.05), 0.5)
+	node.name = "Flame"
+	node.position = at
+	return node
+
+
 # --- plants ---
 
 static func pine(variant: int, snowy := false) -> ArrayMesh:
@@ -144,28 +179,6 @@ static func barrel(color: Color) -> ArrayMesh:
 		return b.build())
 
 
-static func crystal() -> ArrayMesh:
-	return _cached("crystal", func() -> ArrayMesh:
-		var b := MeshBuilder.new()
-		for i in 7:
-			var turn := Basis(Vector3.UP, i * 0.9) * Basis(Vector3.RIGHT, 0.15 + 0.13 * i)
-			var long := 2.3 - i * 0.22
-			var color := Color(0.66, 0.36, 0.95).lerp(Color(0.86, 0.56, 1.0), (i % 3) / 2.0)
-			b.cone(Vector3(0, -0.1, 0), 0.20, 0.27, long * 0.7, 6, color, turn)
-			b.cone(turn * Vector3(0, long * 0.7 - 0.1, 0), 0.27, 0.0, long * 0.3, 6, color.lightened(0.2), turn)
-		return b.build())
-
-
-static func crater_stones() -> ArrayMesh:
-	return _cached("crater", func() -> ArrayMesh:
-		var b := MeshBuilder.new()
-		for i in 9:
-			var a := TAU * i / 9.0
-			b.blob(Vector3(cos(a) * 1.7, 0.08, sin(a) * 1.7), Vector3(0.5, 0.35, 0.42),
-					Color(0.27, 0.24, 0.31), 0.2, i, 0)
-		return b.build())
-
-
 # --- tools and the survivor ---
 
 static func hatchet() -> ArrayMesh:
@@ -180,20 +193,14 @@ static func hatchet() -> ArrayMesh:
 		return b.build())
 
 
-## The arm seen in first person, with the sleeve and the glove that are worn.
-static func forearm(skin := SKIN, sleeve := Color.TRANSPARENT, glove := Color.TRANSPARENT) -> ArrayMesh:
-	return _cached("forearm%s%s%s" % [skin.to_html(), sleeve.to_html(), glove.to_html()], func() -> ArrayMesh:
-		var palm := glove if glove.a > 0.0 else skin
+static func forearm(skin := SKIN) -> ArrayMesh:
+	return _cached("forearm" + skin.to_html(), func() -> ArrayMesh:
 		var b := MeshBuilder.new()
 		b.blob(Vector3(0, -0.02, 0.30), Vector3(0.062, 0.066, 0.30), skin, 0.0, 0, 2)
-		b.blob(Vector3(0, 0, 0), Vector3(0.060, 0.070, 0.066), palm.lightened(0.04), 0.0, 0, 2)
+		b.blob(Vector3(0, 0, 0), Vector3(0.060, 0.070, 0.066), skin.lightened(0.04), 0.0, 0, 2)
 		for i in 4:
-			b.blob(Vector3(-0.045, 0.045 - i * 0.030, -0.030), Vector3(0.034, 0.018, 0.030), palm.lightened(0.07), 0.0, 0, 1)
-		if sleeve.a > 0.0:
-			b.cone(Vector3(0, -0.01, 0.13), 0.080, 0.100, 0.60, 12, sleeve, Basis(Vector3.RIGHT, PI * 0.5))
-			b.cone(Vector3(0, -0.01, 0.12), 0.086, 0.086, 0.06, 12, sleeve.darkened(0.2), Basis(Vector3.RIGHT, PI * 0.5))
-		else:
-			b.cone(Vector3(0, -0.01, 0.16), 0.074, 0.070, 0.08, 10, Color(0.47, 0.30, 0.18), Basis(Vector3.RIGHT, PI * 0.5))
+			b.blob(Vector3(-0.045, 0.045 - i * 0.030, -0.030), Vector3(0.034, 0.018, 0.030), skin.lightened(0.07), 0.0, 0, 1)
+		b.cone(Vector3(0, -0.01, 0.16), 0.074, 0.070, 0.08, 10, Color(0.47, 0.30, 0.18), Basis(Vector3.RIGHT, PI * 0.5))
 		return b.build(true))
 
 

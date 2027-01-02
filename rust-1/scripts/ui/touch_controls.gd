@@ -82,13 +82,15 @@ func _show_what_fits(player: Node) -> void:
 					buttons[id].caption = word
 					buttons[id].queue_redraw()
 			"upgrade_build":
-				fits = fits and hammer and target != null and target.has_method("set_tier")
+				fits = fits and hammer and target != null and (target.has_method("set_tier") or target is Fixture and target.health < target.max_health)
 			"demolish":
 				fits = fits and hammer and target != null
+			"open_map":
+				fits = fits and Inventory.has("map")
 			"pieces":
 				fits = fits and player.hand() == "building_plan"
 			"attack":
-				var held: Texture2D = null if building else ItemIcons.item(player.held_item())
+				var held: Texture2D = null if building else ItemIcons.item(player.hand() if not player.hand().is_empty() else "stone")
 				var verb := "ضع" if building else ("استخدم" if player.is_usable(player.hand()) else "ضرب")
 				if buttons[id].picture != held or buttons[id].caption != verb:
 					buttons[id].picture = held

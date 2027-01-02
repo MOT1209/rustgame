@@ -1,41 +1,31 @@
-class_name ClothingRules
+class_name Clothing
 extends RefCounted
-## Where each garment is worn and what it protects from.
+## What the player can wear: one suit for the body and a shield on the arm.
 
-const SLOTS := ["head", "face", "chest", "armor", "legs", "hands", "feet"]
-## id -> [slot, against hits, against cold, against radiation]
-const ITEMS := {
-	"cloth_cap": ["head", 0.02, 0.04, 0.0], "cloth_shirt": ["chest", 0.04, 0.05, 0.0], "cloth_pants": ["legs", 0.04, 0.03, 0.0],
-	"bandana": ["face", 0.02, 0.04, 0.0],
-	"wolf_hood": ["head", 0.05, 0.10, 0.0], "hide_vest": ["chest", 0.08, 0.14, 0.0], "hide_pants": ["legs", 0.07, 0.11, 0.0],
-	"leather_gloves": ["hands", 0.03, 0.05, 0.0], "leather_boots": ["feet", 0.03, 0.06, 0.0],
-	"metal_mask": ["face", 0.12, 0.02, 0.0], "metal_plate": ["armor", 0.22, 0.03, 0.0],
-	"hazmat": ["chest", 0.15, 0.25, 0.85],
+## armor: the part of a hit it takes away. warmth: the part of the cold it keeps
+## out. speed: a heavy suit slows down.
+## sealed: no radiation comes through.
+const SUITS := {
+	"cloth_suit": {"armor": 0.05, "warmth": 0.25, "speed": 1.0, "look": "cloth"},
+	"leather_suit": {"armor": 0.20, "warmth": 0.40, "speed": 1.0, "look": "leather"},
+	"winter_coat": {"armor": 0.10, "warmth": 0.85, "speed": 0.97, "look": "winter"},
+	"metal_armor": {"armor": 0.45, "warmth": 0.15, "speed": 0.85, "look": "armor"},
+	"hazmat_suit": {"armor": 0.05, "warmth": 0.30, "speed": 0.95, "look": "hazmat", "sealed": true},
 }
-const MOST := 0.75
+const SHIELD_BLOCK := 0.6
+const SHIELD_STAMINA := 8.0
 
 
-static func slot_of(id: String) -> int:
-	return SLOTS.find(ITEMS[id][0]) if ITEMS.has(id) else -1
+## "body", "shield", or "" when it can not be worn.
+static func part_of(id: String) -> String:
+	return "shield" if id == "shield" else ("body" if SUITS.has(id) else "")
 
 
-## { hit, cold, rad } of everything worn. Nothing fits over or under the suit.
-static func protection(ids: Array) -> Dictionary:
-	var sum := [0.0, 0.0, 0.0]
-	for id in (["hazmat"] if "hazmat" in ids else ids):
-		if ITEMS.has(id):
-			for i in 3:
-				sum[i] += ITEMS[id][i + 1]
-	return {"hit": minf(sum[0], MOST), "cold": minf(sum[1], MOST), "rad": minf(sum[2], 0.9)}
+static func suit(id: String) -> Dictionary:
+	return SUITS.get(id, {"armor": 0.0, "warmth": 0.0, "speed": 1.0, "look": ""})
 
 
-## The seven places on the body. Each takes only its own kind.
-class Wear extends SlotInventory:
-	func _init() -> void:
-		super(SLOTS.size(), GameItems.registry())
-
-	func accepts(id: String, slot: int) -> bool:
-		return ClothingRules.slot_of(id) == slot
-
-	func ids() -> Array:
-		return items.map(func(item: Dictionary) -> String: return item["id"])
+## What is left of a hit. A shield only helps against what comes from the front.
+static func soften(damage: float, body: String, shielded: bool) -> float:
+	var left: float = damage * (1.0 - suit(body)["armor"])
+	return left * (1.0 - SHIELD_BLOCK) if shielded else left

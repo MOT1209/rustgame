@@ -3,7 +3,7 @@ extends CanvasLayer
 ## screen where the phone buttons are moved. Opened from both menus.
 
 const SIZE := Vector2(1080, 640)
-const TABS := {"keys": "الكمبيوتر", "phone": "الهاتف", "sound": "الصوت"}
+const TABS := {"keys": "أزرار الكمبيوتر", "phone": "أزرار الهاتف"}
 
 var tab := "keys"
 ## The action that waits for its new key, or "".
@@ -73,14 +73,11 @@ func _draw() -> void:
 	var i := 0
 	for id in TABS:
 		var on: bool = id == tab
-		UiKit.button(_root, Rect2(540 - i * 180, 16, 170, 50), UiKit.style(Color(1, 1, 1, 0.14 if on else 0.04), 14,
+		UiKit.button(_root, Rect2(500 - i * 220, 16, 210, 50), UiKit.style(Color(1, 1, 1, 0.14 if on else 0.04), 14,
 				UiKit.ACCENT if on else Color.TRANSPARENT, 2), _on_tab.bind(id), TABS[id], 18, Color.WHITE if on else UiKit.SOFT)
 		i += 1
 	if tab == "keys":
 		_draw_keys()
-	elif tab == "sound":
-		_slider("الأصوات", 150, "sound", 0.0, 1.0)
-		_slider("الموسيقى", 230, "music", 0.0, 1.0)
 	else:
 		_draw_phone()
 
@@ -98,13 +95,13 @@ func _draw_keys() -> void:
 	for i in ids.size():
 		var id: String = ids[i]
 		var x := 548.0 if i < rows else 20.0
-		var y := 82.0 + (i % rows) * minf(49.0, 444.0 / rows)
+		var y := 82.0 + (i % rows) * 45
 		UiKit.panel(_root, Rect2(x, y, 512, 41), UiKit.style(Color(1, 1, 1, 0.05), 10))
 		UiKit.label(_root, Controls.ACTIONS[id], Rect2(x + 236, y, 262, 41), 18, Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, true)
 		var on := id == waiting
 		UiKit.button(_root, Rect2(x + 6, y + 3, 224, 35), UiKit.style(UiKit.ACCENT if on else Color(1, 1, 1, 0.13), 9),
 				_on_key_pressed.bind(id), "اضغط الزر الجديد" if on else Controls.key_name(id), 16, UiKit.INK if on else Color.WHITE)
-	_slider("سرعة الفأرة", 530, "mouse_speed", 0.3, 2.5)
+	_slider("سرعة الفأرة", 534, "mouse_speed", 0.3, 2.5)
 	UiKit.button(_root, Rect2(20, 584, 240, 44), UiKit.style(Color(1, 1, 1, 0.12), 12), _on_reset_keys, "الأزرار الأصلية", 17)
 	UiKit.label(_root, note if not note.is_empty() else "انقر على زر لتغييره. Esc يلغي.", Rect2(280, 584, 780, 44), 17,
 			UiKit.ACCENT if not note.is_empty() else UiKit.SOFT, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -202,7 +199,7 @@ func _listen(event: InputEvent) -> void:
 			note = "الأرقام من 1 إلى 9 محجوزة للشريط السفلي. اختر زرًا آخر."
 		else:
 			var other: String = Controls.rebind(action, clean)
-			note = "تم." if other.is_empty() else "تم التبديل مع «%s»، وزره الآن %s." % [Controls.ACTIONS[other], Controls.key_name(other)]
+			note = "تم." if other.is_empty() else tr("تم التبديل مع «%s»، وزره الآن %s.") % [tr(Controls.ACTIONS[other]), Controls.key_name(other)]
 	_draw.call_deferred()
 
 
@@ -257,7 +254,7 @@ func _draw_editor() -> void:
 		i += 1
 	var text := note
 	if text.is_empty():
-		text = "اسحب أي زر إلى مكانه الجديد" if _picked.is_empty() else "الزر المختار: %s" % Controls.BUTTONS[_picked]["name"]
+		text = "اسحب أي زر إلى مكانه الجديد" if _picked.is_empty() else tr("الزر المختار: %s") % tr(Controls.BUTTONS[_picked]["name"])
 	UiKit.label(box, text, Rect2(16, 62, 568, 44), 18, UiKit.BAD if not note.is_empty() else UiKit.SOFT)
 	var plain := UiKit.style(Color(1, 1, 1, 0.13), 12)
 	UiKit.button(box, Rect2(306, 110, 278, 50), plain, _resize.bind(0.1), "تكبير", 19)
@@ -332,7 +329,7 @@ func _drop() -> void:
 	var other := _covered(_picked)
 	if not other.is_empty():
 		Controls.layout[_picked] = _before
-		note = "هذا المكان مشغول بزر «%s»" % Controls.BUTTONS[other]["name"]
+		note = tr("هذا المكان مشغول بزر «%s»") % tr(Controls.BUTTONS[other]["name"])
 	_draw()
 
 
@@ -374,5 +371,5 @@ func _resize(step: float) -> void:
 	var other := _covered(_picked)
 	if not other.is_empty() and step > 0.0:
 		Controls.layout[_picked] = _before
-		note = "لا يوجد مكان بجانب زر «%s»" % Controls.BUTTONS[other]["name"]
+		note = tr("لا يوجد مكان بجانب زر «%s»") % tr(Controls.BUTTONS[other]["name"])
 	_draw()

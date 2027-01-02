@@ -45,7 +45,7 @@ css/                # HUD + building styles
 tests/              # vitest suite (phase1.test.mjs — 31 tests)
 android/            # Capacitor Android platform (committed; regenerate via cap:sync)
 www/                # build output — IGNORED by git, do not edit
-rust-1/             # Godot 4.x prototype (independent track, has its own smoke test)
+rust-1/             # Godot 4.7 game "جزيرة النجاة" / Survival Island (see rust-1/README.md)
 PRD.md              # product requirements & roadmap
 ```
 

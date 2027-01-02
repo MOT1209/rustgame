@@ -10,7 +10,7 @@ const Config := preload("res://scripts/core/config.gd")
 
 ## Raise this when world.gd places things differently: the saved node numbers
 ## would then mean other nodes. Everything else in the save stays valid.
-const LAYOUT := 2
+const LAYOUT := 3
 
 const STATS := ["health", "hunger", "thirst", "stamina", "temperature", "radiation", "bleeding"]
 
@@ -29,7 +29,6 @@ static func capture(world: Node) -> Dictionary:
 	data["inventory"] = Inventory.list_items()
 	data["time"] = world._time_of_day * Config.DAY_LENGTH
 	data["world"]["day"] = world.day
-	data["world"]["weather"] = {"id": world.weather.state.id, "left": world.weather.state.left}
 	data["world"]["respawns"] = _pairs(world.regrowing)
 	for node: Node3D in world.structures():
 		var item := {
@@ -39,22 +38,21 @@ static func capture(world: Node) -> Dictionary:
 		}
 		if node.has_method("save_data"):
 			item.merge(node.save_data())
-		elif node.get("storage") != null:
-			item["items"] = node.storage.to_array()
 		data["buildings"]["structures"].append(item)
 	data["godot"] = {
 		"seed": world.world_seed,
 		"layout": LAYOUT,
 		"backpack": Inventory.capacity > Inventory.BASE_CAPACITY,
 		"belt": player.belt_slot,
-		"bed": player.has_bed,
-		"quests": world.quests.save_data(),
-		"places": _places(world),
-		"wear": Inventory.wear.to_array(),
-		"look": player.look,
-		"learned": Inventory.learned.keys(),
-		"home": _to_dict(player._spawn_pos),
 		"loot": _pairs(world.loot_waiting),
+		"difficulty": world.difficulty,
+		"weather": {"state": world.weather.state, "left": world.weather.left},
+		"journal": world.story.journal.save_data(),
+		"look": world.look,
+		"crates": world.outposts.values().map(func(place: Outpost) -> Array: return place.save_data()),
+		"worn": Inventory.worn.duplicate(),
+		"food_ages": Inventory.food_ages(),
+		"spawn": _to_dict(player._spawn_pos),
 	}
 	return data
 
@@ -64,6 +62,8 @@ static func prepare(world: Node, data: Dictionary) -> void:
 	var extra: Dictionary = data["godot"]
 	world.world_seed = int(extra.get("seed", world.world_seed))
 	world.day = int(data["world"]["day"])
+	world.look = Looks.read(extra.get("look"))
+	world.difficulty = str(extra.get("difficulty", "normal"))
 	world._time_of_day = fposmod(float(data["time"]) / Config.DAY_LENGTH, 1.0)
 	if int(extra.get("layout", 0)) == LAYOUT:
 		world.regrowing = _from_pairs(data["world"]["respawns"])
@@ -74,20 +74,16 @@ static func prepare(world: Node, data: Dictionary) -> void:
 static func restore(world: Node, data: Dictionary) -> void:
 	var extra: Dictionary = data["godot"]
 	# Before the belt, a save held the number of slots: 30 was the backpack.
-	Inventory.restore(data["inventory"], extra.get("backpack", int(extra.get("capacity", 0)) >= 30) == true, extra.get("wear", []))
-	world.player.set_look(extra.get("look", {}))
-	for id in extra.get("learned", []):
-		Inventory.learned[str(id)] = true
-	if extra.has("home"):
-		world.player._spawn_pos = _to_vector(extra["home"])
-	world.player.has_bed = extra.get("bed", false) == true
-	world.weather.state.load_data(data["world"].get("weather"))
-	world.quests.load_data(extra.get("quests"))
-	var places = extra.get("places", {})
-	if places is Dictionary:
-		for id in places:
-			if world.places.has(id):
-				world.places[id].load_data(places[id])
+	Inventory.restore(data["inventory"], extra.get("backpack", int(extra.get("capacity", 0)) >= 30) == true,
+			extra.get("worn", {}), extra.get("food_ages", {}))
+	# Older games began with a stone that was not in the bag.
+	if int(extra.get("layout", 0)) < 3 and not Inventory.has("rock"):
+		Inventory.add_up_to("rock", 1)
+	_restore_story(world, extra)
+	var crates = extra.get("crates")
+	if crates is Array and crates.size() == world.outposts.size():
+		for i in crates.size():
+			world.outposts.values()[i].load_data(crates[i])
 	for entry in data["buildings"]["structures"]:
 		if entry is Dictionary:
 			_restore_structure(world, entry)
@@ -97,9 +93,21 @@ static func restore(world: Node, data: Dictionary) -> void:
 	var pos := _to_vector(data["player"]["position"])
 	pos.y = maxf(pos.y, world.terrain.height_at(pos.x, pos.z) + 0.05)
 	player.global_position = pos
+	if extra.has("spawn"):
+		player.set_spawn(_to_vector(extra["spawn"]))
 	player.rotation.y = float(data["player"]["rotation"]["y"])
 	player.choose(clampi(int(extra.get("belt", 0)), -1, Inventory.BELT - 1))
 	player.refresh_hud()
+
+
+static func _restore_story(world: Node, extra: Dictionary) -> void:
+	if extra.get("journal") is Dictionary:
+		world.story.journal.load_data(extra["journal"])
+	else:
+		world.story.journal.skip_lessons()  # a save from before the story
+	var sky = extra.get("weather")
+	if sky is Dictionary:
+		world.weather.change_to(str(sky.get("state", "clear")), float(sky.get("left", 60.0)))
 
 
 static func _restore_structure(world: Node, entry: Dictionary) -> void:
@@ -114,18 +122,7 @@ static func _restore_structure(world: Node, entry: Dictionary) -> void:
 			# The old 3 m cubes are gone; their wood comes back.
 			Inventory.add("wood", 10)
 		var kind:
-			var node: Node3D = world.add_structure(kind, _to_vector(entry.get("position")), float(entry.get("rotation", 0.0)), entry.get("items", []))
-			if node != null and node.has_method("load_data"):
-				node.load_data(entry)
-			if kind == "sack":
-				world.sack = node
-
-
-static func _places(world: Node) -> Dictionary:
-	var out := {}
-	for id in world.places:
-		out[id] = world.places[id].save_data()
-	return out
+			world.add_structure(kind, _to_vector(entry.get("position")), float(entry.get("rotation", 0.0)), entry)
 
 
 static func _to_dict(v: Vector3) -> Dictionary:

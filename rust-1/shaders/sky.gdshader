@@ -5,6 +5,7 @@ render_mode use_debanding;
 uniform float daylight = 1.0;
 uniform float dusk = 0.0;
 uniform float cloud_shift = 0.0;
+uniform float grey = 0.0;  // 1 = the sky is covered
 
 float hash(vec2 p) {
 	p = fract(p * vec2(123.34, 345.45));
@@ -53,8 +54,10 @@ void sky() {
 		float fade = smoothstep(0.02, 0.14, d.y);
 		vec3 lit = mix(vec3(0.16, 0.20, 0.30), vec3(0.98, 0.98, 0.94), daylight);
 		lit = mix(lit, vec3(1.0, 0.74, 0.55), dusk * 0.7);
+		lit *= 1.0 - 0.35 * grey;
 		if (n > 0.66) { col = mix(col, lit, 0.90 * fade); }
 		else if (n > 0.55) { col = mix(col, lit, 0.38 * fade); }
 	}
-	COLOR = col;
+	vec3 cover = mix(vec3(0.66, 0.71, 0.75), vec3(0.44, 0.50, 0.56), smoothstep(0.0, 0.7, t)) * max(daylight, 0.12);
+	COLOR = mix(col, cover, grey * 0.82);
 }

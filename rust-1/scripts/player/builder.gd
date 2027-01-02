@@ -7,26 +7,11 @@ const RANGE := 9.0
 const REACH := 5.0
 const AIM := 1.9  # how far a slot may be from the line of sight
 const DEMOLISH_WINDOW := 2.5
+const FENCE_SNAP := 1.6  # how close to the end of a fence the next one joins it
+const FIXTURE_REPAIR := {"wood": 20}
 
-## Things from the bag (or paid with wood) that stand anywhere on the ground.
-const FREE := {
-	"tent": {"kind": "Tent", "cost": {"wood": 50}, "size": Vector3(3.2, 2.4, 3.6)},
-	"campfire": {"kind": "Bonfire", "cost": {"campfire": 1}, "back": {"wood": 50}, "size": Vector3(1.6, 0.7, 1.6)},
-	"wooden_box": {"kind": "Box", "cost": {"wooden_box": 1}, "size": Vector3(1.28, 0.95, 0.88)},
-	"furnace": {"kind": "furnace", "cost": {"furnace": 1}, "size": Vector3(1.2, 1.4, 1.2)},
-	"workbench": {"kind": "workbench", "cost": {"workbench": 1}, "size": Vector3(1.9, 1.9, 0.9)},
-	"workbench2": {"kind": "workbench2", "cost": {"workbench2": 1}, "size": Vector3(1.9, 1.9, 0.9)},
-	"research_table": {"kind": "research_table", "cost": {"research_table": 1}, "size": Vector3(1.6, 1.4, 0.8)},
-	"bed": {"kind": "bed", "cost": {"bed": 1}, "size": Vector3(1.1, 0.8, 2.1)},
-	"shelf": {"kind": "shelf", "cost": {"shelf": 1}, "size": Vector3(1.6, 1.9, 0.45)},
-	"lantern": {"kind": "lantern", "cost": {"lantern": 1}, "size": Vector3(0.3, 0.5, 0.3)},
-	"rug": {"kind": "rug", "cost": {"rug": 1}, "size": Vector3(1.8, 0.08, 1.2)},
-	"high_fence": {"kind": "high_fence", "cost": {"high_fence": 1}, "size": Vector3(5.8, 4.4, 0.6)},
-	"fence_gate": {"kind": "fence_gate", "cost": {"fence_gate": 1}, "size": Vector3(4.0, 4.4, 0.6)},
-}
 ## The pieces on the wheel: the house, then the tent.
-const BAR := ["foundation", "corner", "wall", "half", "window", "bars", "door", "garage", "floor", "corner_floor", "slant", "stairs", "roof",
-		"cupboard", "tent"]
+const BAR := ["foundation", "wall", "window", "door", "floor", "stairs", "roof", "cupboard", "tent"]
 
 var active := false
 var selected := "wall"
@@ -69,11 +54,11 @@ func _physics_process(delta: float) -> void:
 # --- choosing ---
 
 static func cost_of(id: String) -> Dictionary:
-	return FREE[id]["cost"] if FREE.has(id) else BuildRules.PIECES[id]["cost"]
+	return Fixtures.cost_of(id) if Fixtures.ALL.has(id) else BuildRules.PIECES[id]["cost"]
 
 
 static func name_of(id: String) -> String:
-	return Texts.item(id) if FREE.has(id) else BuildRules.PIECES[id]["name"]
+	return Texts.item(id) if Fixtures.ALL.has(id) else TranslationServer.translate(BuildRules.PIECES[id]["name"])
 
 
 func start(id: String, from_bag := false) -> void:
@@ -94,9 +79,9 @@ func stop() -> void:
 
 func select(id: String) -> void:
 	selected = id
-	if FREE.has(id):
+	if Fixtures.ALL.has(id):
 		var mesh := BoxMesh.new()
-		mesh.size = FREE[id]["size"]
+		mesh.size = Fixtures.ALL[id]["size"]
 		_ghost.mesh = mesh
 	else:
 		_ghost.mesh = BuildingModels.mesh(id, "Wood")
@@ -134,9 +119,9 @@ func _update_plan() -> void:
 	plan = {}
 	reason = ""
 	var hit := _ray(RANGE)
-	if FREE.has(selected):
+	if Fixtures.ALL.has(selected):
 		_plan_free(hit)
-	elif selected in BuildRules.GROUND:
+	elif selected == "foundation":
 		_plan_foundation(hit)
 	else:
 		_plan_piece()
@@ -145,21 +130,56 @@ func _update_plan() -> void:
 	if not plan.is_empty():
 		_ghost.global_transform = plan["at"]
 		if not can_pay:
-			reason = "تحتاج %s" % Texts.cost(cost_of(selected))
+			reason = tr("تحتاج %s") % Texts.cost(cost_of(selected))
 	var ok := not plan.is_empty() and reason.is_empty()
 	_ghost_material.albedo_color = Color(0.30, 0.95, 0.45, 0.45) if ok else Color(0.95, 0.30, 0.25, 0.45)
 	GameEvents.notify_build_hint(("المكان مناسب، اضغط «ضع»" if Controls.touch else "المكان مناسب — انقر للبناء") if ok else reason, ok)
 
 
 func _plan_free(hit: Dictionary) -> void:
+	var at_fence: bool = Fixtures.ALL[selected].get("fence", false) and hit.get("collider") is Fixture and hit["collider"].def.get("fence", false)
+	if at_fence:  # looking at a fence continues it
+		hit["normal"] = Vector3.UP
+		hit["position"].y = world.terrain.height_at(hit["position"].x, hit["position"].z)
 	if hit.is_empty() or hit["normal"].y < 0.7:
 		reason = "انظر إلى أرض قريبة"
 		return
-	var size: Vector3 = FREE[selected]["size"]
+	var size: Vector3 = Fixtures.ALL[selected]["size"]
 	var spot: Vector3 = hit["position"]
-	plan = {"spot": spot, "at": Transform3D(Basis(Vector3.UP, _angle()), spot + Vector3(0, size.y * 0.5, 0))}
-	if spot.y < 0.3:
+	var angle := _angle()
+	if Fixtures.ALL[selected].get("fence", false):
+		var joined := _join_fence(spot, size.x)
+		if not joined.is_empty():
+			spot = joined["spot"]
+			angle = joined["angle"]
+	if Fixtures.ALL[selected].get("over_water", false):
+		spot.y = maxf(spot.y, 0.05)
+	elif spot.y < 0.3:
 		reason = "لا يمكن البناء في الماء"
+	plan = {"spot": spot, "angle": angle, "at": Transform3D(Basis(Vector3.UP, angle), spot + Vector3(0, size.y * 0.5, 0))}
+
+
+## A palisade joins the free end of the nearest one: in line, or around the corner with R.
+func _join_fence(spot: Vector3, wide: float) -> Dictionary:
+	var best := {}
+	var nearest := FENCE_SNAP
+	for node: Node3D in world.structures():
+		if not node is Fixture or not node.def.get("fence", false):
+			continue
+		var angle := node.rotation.y + _turn * PI * 0.5
+		var along := Basis(Vector3.UP, angle).x
+		for end in [-1.0, 1.0]:
+			var corner: Vector3 = node.position + node.basis.x * end * node.def["size"].x * 0.5
+			for side in [-1.0, 1.0]:
+				var middle: Vector3 = corner + along * side * wide * 0.5
+				if middle.distance_to(node.position) < wide * 0.6:
+					continue  # inside the other one
+				var away := Vector2(middle.x - spot.x, middle.z - spot.z).length()
+				if away < nearest:
+					nearest = away
+					middle.y = world.terrain.height_at(middle.x, middle.z)
+					best = {"spot": middle, "angle": angle}
+	return best
 
 
 ## Free things turn with the player, plus the R key.
@@ -183,7 +203,7 @@ func _plan_foundation(hit: Dictionary) -> void:
 	var base: float = world.rules.neighbour_base(cell)
 	if is_nan(base):
 		base = high + 0.18
-	var e := BuildRules.entry(selected, cell, 0, _side() if selected == "corner" else 0, base)
+	var e := BuildRules.entry("foundation", cell, 0, 0, base)
 	plan = {"entry": e, "at": BuildRules.transform_of(e)}
 	if not world.rules.is_allowed(e):
 		reason = "يوجد أساس هنا"
@@ -195,18 +215,15 @@ func _plan_foundation(hit: Dictionary) -> void:
 		reason = world.blocked_reason(cell)
 
 
-func _side() -> int:
-	return posmod(roundi(player.rotation.y / (PI * 0.5)) + _turn, 4)
-
-
 ## Of all free slots, the one closest to the line of sight.
 func _plan_piece() -> void:
 	var camera: Camera3D = player.camera
 	var from := camera.global_position
 	var forward := -camera.global_basis.z
-	var side := _side()
+	var side := (roundi(player.rotation.y / (PI * 0.5)) + _turn) % 4
+	side = (side + 4) % 4
 	var best := AIM
-	var lift := Vector3(0, 0.0 if selected in ["floor", "corner_floor"] else (0.6 if selected == "half" else 1.2), 0)
+	var lift := Vector3(0, 0.0 if selected == "floor" else 1.2, 0)
 	# A wall stands half a cell away from the middle of its cell.
 	var spare := BuildRules.CELL * 0.5
 	var near := func(cell: Vector2i, level: int, base: float) -> bool:
@@ -228,7 +245,6 @@ func _plan_piece() -> void:
 		reason = {
 			"floor": "الأرضية تحتاج جدارًا تحتها", "roof": "السقف يحتاج جدارًا تحته",
 			"stairs": "الدرج يحتاج أساسًا بلا أرضية فوقه", "cupboard": "الخزانة تحتاج أساسًا أو أرضية",
-			"corner_floor": "الأرضية المثلثة تحتاج جدارًا تحتها", "slant": "الجدار المائل يحتاج أساسًا مثلثًا",
 		}.get(selected, "الجدار يحتاج أساسًا أو أرضية")
 
 
@@ -243,11 +259,13 @@ func place() -> bool:
 	var cost := cost_of(what)
 	for item in cost:
 		Inventory.consume(item, cost[item])
-	if FREE.has(what):
-		world.add_structure(FREE[what]["kind"], here["spot"], _angle())
+	if Fixtures.ALL.has(what):
+		world.add_structure(Fixtures.ALL[what]["kind"], here["spot"], here["angle"])
+		GameEvents.notify_deed("place:" + what)
 	else:
 		world.add_piece(here["entry"])
-	Sfx.play("place")
+		GameEvents.notify_deed("build:" + what)
+	Sound.play("build")
 	player.swing()
 	return true
 
@@ -278,10 +296,12 @@ func _update_target() -> void:
 
 func upgrade() -> bool:
 	var piece := target()
+	if piece is Fixture:
+		return _repair(piece)
 	if piece == null or not piece.has_method("set_tier"):
 		return false
 	if not player.take_in_hand("hammer"):
-		GameEvents.show_message("تحتاج مطرقة. اضغط %s واصنعها — 100 خشب" % Controls.hint("craft_menu"))
+		GameEvents.show_message(tr("تحتاج مطرقة. اضغط %s واصنعها — 100 خشب") % Controls.hint("craft_menu"))
 		return false
 	var repairing: bool = piece.health < piece.max_health
 	var goal: String = piece.tier if repairing else BuildRules.next_tier(piece.tier)
@@ -290,36 +310,42 @@ func upgrade() -> bool:
 		return false
 	var cost := BuildRules.repair_cost(piece.tier) if repairing else BuildRules.tier_cost(goal)
 	if not player.can_afford(cost):
-		GameEvents.show_message("تحتاج %s" % Texts.cost(cost))
+		GameEvents.show_message(tr("تحتاج %s") % Texts.cost(cost))
 		return false
 	for item in cost:
 		Inventory.consume(item, cost[item])
 	piece.set_tier(goal)
 	player.swing()
-	GameEvents.show_message("تم الإصلاح" if repairing else "تمت الترقية إلى %s" % Texts.TIERS[goal])
+	Sound.play("build")
+	GameEvents.show_message("تم الإصلاح" if repairing else tr("تمت الترقية إلى %s") % tr(Texts.TIERS[goal]))
 	return true
 
 
-## Turns a roof, the stairs or the cupboard that stands already.
-func turn_target() -> bool:
-	var piece := target()
-	if piece == null or not piece.has_method("can_turn") or not piece.can_turn() or not player.take_in_hand("hammer"):
+func _repair(thing: Fixture) -> bool:
+	if thing.health >= thing.max_health:
 		return false
-	piece.turn()
+	if not player.take_in_hand("hammer"):
+		GameEvents.show_message(tr("تحتاج مطرقة. اضغط %s واصنعها — 100 خشب") % Controls.hint("craft_menu"))
+		return false
+	if not player.can_afford(FIXTURE_REPAIR):
+		GameEvents.show_message(tr("تحتاج %s") % Texts.cost(FIXTURE_REPAIR))
+		return false
+	for item in FIXTURE_REPAIR:
+		Inventory.consume(item, FIXTURE_REPAIR[item])
+	thing.repair()
 	player.swing()
+	Sound.play("build")
+	GameEvents.show_message("تم الإصلاح")
 	return true
 
 
-## The first press asks, the second one does it. Half of the wood comes back,
-## and all of it in the first ten minutes.
+## The first press asks, the second one does it. Half of the wood comes back.
 func demolish() -> bool:
 	var node := target()
-	if node == null:
+	if node == null or not node.has_meta("structure") or node.get_meta("structure") == "Bag":
 		return false
 	if not player.take_in_hand("hammer"):
 		GameEvents.show_message("تحتاج مطرقة للهدم")
-		return false
-	if not node.has_meta("structure"):
 		return false
 	if node.get("storage") != null and not node.storage.items.is_empty():
 		GameEvents.show_message("أفرغه من الأغراض أولًا")
@@ -331,7 +357,7 @@ func demolish() -> bool:
 			return false
 	if _demolish_wait <= 0.0:
 		_demolish_wait = DEMOLISH_WINDOW
-		GameEvents.show_message("اضغط %s مرة ثانية للهدم" % Controls.hint("demolish"))
+		GameEvents.show_message(tr("اضغط %s مرة ثانية للهدم") % Controls.hint("demolish"))
 		return false
 	_demolish_wait = 0.0
 	player.swing()
@@ -350,15 +376,13 @@ func _refund(node: Node3D) -> Dictionary:
 	if node.has_method("piece_id"):
 		var cost: Dictionary = BuildRules.PIECES[node.piece_id()]["cost"]
 		for item in cost:
-			back[item] = cost[item] if node.is_fresh() else cost[item] / 2
+			back[item] = cost[item] / 2
 		if node.has_door:
-			back[node.door_item()] = 1
+			back["wooden_door"] = 1
 		return back
-	for id in FREE:
-		if FREE[id]["kind"] == node.get_meta("structure", ""):
-			if FREE[id].has("back"):
-				return FREE[id]["back"]
-			var cost: Dictionary = FREE[id]["cost"]
-			for item in cost:
-				back[item] = maxi(1, cost[item] / 2)
+	var item := Fixtures.item_of(node.get_meta("structure"))
+	if not item.is_empty():
+		var cost := Fixtures.cost_of(item)
+		for id in cost:
+			back[id] = maxi(1, cost[id] / 2)
 	return back

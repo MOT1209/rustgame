@@ -69,14 +69,14 @@ export const PHASE1_RECIPES = {
         ingredients: { iron: 150, pipe: 1 },
         result: { id: 'pistol', count: 1 },
         craftTime: 10, workbenchRequired: false,
-        desc: 'P250 clone. Fast firing sidearm.',
+        desc: 'Fast firing sidearm.',
     },
     ak47: {
         id: 'ak47', name: 'Assault Rifle', category: 'weapons',
         ingredients: { hqm: 50, wood: 200, scrap: 50, pipe: 1 },
         result: { id: 'ak47', count: 1 },
         craftTime: 15, workbenchRequired: false,
-        desc: 'The king of Rust weapons. High recoil, high reward.',
+        desc: 'The strongest rifle. High recoil, high reward.',
     },
     furnace: {
         id: 'furnace', name: 'Furnace', category: 'items',

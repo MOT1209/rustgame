@@ -2,12 +2,8 @@ class_name ItemModels
 extends RefCounted
 ## One small model per item, for the icons and for the hand.
 
-const PACK := "res://assets/models/pack/%s.glb"
-const FILES := {
-	"torch": "WoodenTorch_Fire", "bandage": "Bandages", "syringe": "FirstAidKit", "campfire": "Bonfire",
-	"machete": "Knife", "canned_food": "Can", "water": "WaterBottle_1", "tent": "Tent",
-	"backpack": "Backpack",
-}
+## Worn things are shown on a person.
+const SUITS := {"cloth_suit": "cloth", "leather_suit": "leather", "winter_coat": "winter", "metal_armor": "armor", "hazmat_suit": "hazmat"}
 const TIE := Color(0.80, 0.68, 0.45)
 const FLINT := Color(0.66, 0.65, 0.70)
 const STEEL := Color(0.50, 0.53, 0.58)
@@ -15,26 +11,29 @@ const WOOD := BuildingModels.WOOD
 const DARK := BuildingModels.DARK
 const GOLD := BuildingModels.GOLD
 
-const More := preload("res://scripts/art/more_items.gd")
-const Stations := preload("res://scripts/art/station_models.gd")
-
 static var _cache: Dictionary = {}
 
 
 static func node(id: String) -> Node3D:
-	if FILES.has(id):
-		return load(PACK % FILES[id]).instantiate()
+	if SUITS.has(id):
+		return PeopleModels.make(SUITS[id])
 	match id:
 		"stone_hatchet":
 			return GameModels.show(GameModels.hatchet(), 0.012)
-		"stone":
+		"stone", "rock":
 			return GameModels.show(GameModels.rock(1), 0.03)
 		"iron":
 			return GameModels.show(GameModels.rock(2, Color(0.80, 0.48, 0.30)), 0.03)
 		"sulfur":
 			return GameModels.show(GameModels.rock(3, Color(0.95, 0.85, 0.30)), 0.03)
-	if Stations.SHOWN.has(id):
-		return Stations.node(id)
+		"iron_axe", "iron_pickaxe":
+			return GearModels.iron_tool(id)
+		"bolt":
+			return GearModels.arrow()
+	# The bigger things have a function of their own name.
+	for script: Script in [GearModels, FurnitureModels, FortModels]:
+		if script.has_method(id):
+			return script.call(id)
 	if not _cache.has(id):
 		var b := MeshBuilder.new()
 		_build(b, id)
@@ -43,6 +42,9 @@ static func node(id: String) -> Node3D:
 
 
 static func _build(b: MeshBuilder, id: String) -> void:
+	if (SupplyModels as Script).has_method(id):
+		(SupplyModels as Script).call(id, b)
+		return
 	match id:
 		"stone_pickaxe":
 			b.cone(Vector3(0, -0.35, 0), 0.028, 0.024, 0.80, 6, WOOD)
@@ -65,11 +67,6 @@ static func _build(b: MeshBuilder, id: String) -> void:
 				b.box(Vector3(0, sin(a) * 0.75, -cos(a) * 0.42 + 0.17), Vector3(0.045, 0.21, 0.06),
 						WOOD.darkened(0.2 if i in [4, 5] else 0.0), Basis(Vector3.RIGHT, a))
 			b.box(Vector3(0, 0, 0.02), Vector3(0.012, 1.36, 0.012), Color(0.95, 0.93, 0.86))
-		"furnace":
-			b.cone(Vector3.ZERO, 0.62, 0.42, 1.0, 9, GameModels.STONE)
-			b.cone(Vector3(0, 1.0, 0), 0.24, 0.20, 0.45, 8, GameModels.STONE.darkened(0.15))
-			b.box(Vector3(0, 0.32, 0.50), Vector3(0.52, 0.44, 0.22), GameModels.STONE.darkened(0.65))
-			b.blob(Vector3(0, 0.26, 0.60), Vector3(0.18, 0.13, 0.06), Color(1.0, 0.62, 0.18), 0.15, 2)
 		"building_plan":
 			b.box(Vector3.ZERO, Vector3(0.95, 0.03, 0.7), Color(0.28, 0.50, 0.76))
 			for r in [[0.0, -0.18, 0.56, 0.03], [0.0, 0.18, 0.56, 0.03], [-0.28, 0.0, 0.03, 0.38], [0.28, 0.0, 0.03, 0.38], [0.05, 0.0, 0.03, 0.38]]:
@@ -121,8 +118,6 @@ static func _build(b: MeshBuilder, id: String) -> void:
 			b.cone(Vector3(0, -0.4, 0), 0.07, 0.07, 0.8, 9, STEEL)
 			for y in [-0.42, 0.34]:
 				b.cone(Vector3(0, y, 0), 0.10, 0.10, 0.10, 9, STEEL.darkened(0.2))
-		_ when More.build(b, id):
-			pass
 		_:
 			# Scrap, gears and anything new: a little heap of metal.
 			for i in 6:

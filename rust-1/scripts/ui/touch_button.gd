@@ -3,8 +3,8 @@ extends Control
 ## One round phone button. Only draws; TouchControls decides what a finger does.
 
 const PICTURES := {"inventory": "wooden_box", "craft_menu": "stone_hatchet", "build_open": "building_plan",
-		"upgrade_build": "hammer", "pieces": "building_plan"}
-const GLYPHS := {"sprint": "run", "jump": "jump", "crouch": "crouch", "interact": "hand", "demolish": "x", "build_exit": "x",
+		"upgrade_build": "hammer", "pieces": "building_plan", "open_map": "map"}
+const GLYPHS := {"sprint": "run", "jump": "jump", "interact": "hand", "demolish": "x", "build_exit": "x",
 		"turn_piece": "turn", "pause": "pause", "attack": "ok"}
 const COLORS := {"interact": Color(0.75, 0.42, 0.10), "upgrade_build": Color(0.75, 0.42, 0.10),
 		"demolish": Color(0.55, 0.16, 0.14), "build_exit": Color(0.55, 0.16, 0.14)}
@@ -22,7 +22,7 @@ static func make(parent: Node, button: String) -> TouchButton:
 	var b := TouchButton.new()
 	b.id = button
 	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	b.caption = "" if button in ["stick", "sprint", "pause", "crouch"] else Controls.BUTTONS[button]["name"]
+	b.caption = "" if button in ["stick", "sprint", "pause"] else Controls.BUTTONS[button]["name"]
 	if PICTURES.has(button):
 		b.picture = ItemIcons.item(PICTURES[button])
 	parent.add_child(b)
@@ -57,7 +57,7 @@ func _draw() -> void:
 	else:
 		_glyph(GLYPHS.get(id, "ok"), up, radius * 0.56)
 	if not caption.is_empty():
-		_text(caption, Vector2(0, radius * 0.72), int(clampf(radius * 0.36, 15, 26)))
+		_text(tr(caption), Vector2(0, radius * 0.72), int(clampf(radius * 0.36, 15, 26)))
 
 
 func _text(text: String, at: Vector2, font_size: int) -> void:
@@ -74,10 +74,6 @@ func _glyph(kind: String, c: Vector2, r: float) -> void:
 		"jump":
 			draw_line(c + Vector2(0, r * 0.65), c - Vector2(0, r * 0.6), white, w, true)
 			draw_polyline([c + Vector2(-r * 0.5, -r * 0.1), c - Vector2(0, r * 0.68), c + Vector2(r * 0.5, -r * 0.1)], white, w, true)
-		"crouch":
-			draw_line(c - Vector2(0, r * 0.65), c + Vector2(0, r * 0.3), white, w, true)
-			draw_polyline([c + Vector2(-r * 0.45, -r * 0.12), c + Vector2(0, r * 0.38), c + Vector2(r * 0.45, -r * 0.12)], white, w, true)
-			draw_line(c + Vector2(-r * 0.6, r * 0.68), c + Vector2(r * 0.6, r * 0.68), white, w, true)
 		"run":
 			for k in [0.0, 0.55]:
 				draw_polyline([c + Vector2(-r * 0.55, r * (0.45 - k)), c + Vector2(0, -r * (0.05 + k)), c + Vector2(r * 0.55, r * (0.45 - k))], white, w, true)

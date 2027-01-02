@@ -5,16 +5,27 @@ extends RefCounted
 const SIZE := 192
 ## Long things look better lying across the icon.
 const LEAN := {"stone_hatchet": -0.6, "stone_pickaxe": -0.6, "hammer": -0.6, "spear": -0.75,
-		"torch": -0.5, "machete": -0.6, "bow": -0.4, "pipe": -0.7}
+		"torch": -0.5, "machete": -0.6, "bow": -0.4, "pipe": -0.7,
+		"club": -0.6, "sword": -0.6, "iron_axe": -0.6, "iron_pickaxe": -0.6}
 
 static var _cache: Dictionary = {}
 
 
 static func item(id: String) -> Texture2D:
 	if not _cache.has(id):
-		var pitch := 0.75 if id == "building_plan" else 0.35
-		_cache[id] = _shoot(ItemModels.node(id), 1.1 if LEAN.has(id) else 0.6, pitch, LEAN.get(id, 0.0))
+		var pitch := 0.75 if id in ["building_plan", "map", "compass"] else 0.35
+		var yaw := 1.1 if LEAN.has(id) else 0.6
+		if Fixtures.ALL.has(id) or ItemModels.SUITS.has(id) or id == "shield":
+			yaw += PI  # these look along -Z
+		_cache[id] = _shoot(ItemModels.node(id), yaw, pitch, LEAN.get(id, 0.0))
 	return _cache[id].get_texture()
+
+
+static func person(id: String) -> Texture2D:
+	var key := "person/" + id
+	if not _cache.has(key):
+		_cache[key] = _shoot(PeopleModels.make(id), PI + 0.4, 0.15, 0.0)
+	return _cache[key].get_texture()
 
 
 static func piece(id: String, tier := "Wood") -> Texture2D:

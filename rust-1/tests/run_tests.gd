@@ -14,10 +14,12 @@ const SUITES := [
 	preload("res://tests/test_inventory_crafting.gd"),
 	preload("res://tests/test_save.gd"),
 	preload("res://tests/test_building.gd"),
-	preload("res://tests/test_phase2.gd"),
+	preload("res://tests/test_spoilage.gd"),
 	preload("res://tests/test_slots.gd"),
-	preload("res://tests/test_work.gd"),
-	preload("res://tests/test_places.gd"),
+	preload("res://tests/test_island.gd"),
+	preload("res://tests/test_journal.gd"),
+	preload("res://tests/test_outposts.gd"),
+	preload("res://tests/test_texts.gd"),
 ]
 
 

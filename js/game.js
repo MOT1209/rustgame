@@ -28,6 +28,7 @@ import { CONTEXTUAL_ACTION, contextualButtonState, resolveContextualTap } from '
 import { updateSurvivalHud, setPrompt, updateCompass, drawMinimap } from './ui/hud.js';
 // Phase 2.3: points of interest, compass and minimap (pure geometry)
 import { compassReadout, minimapLayout } from './world/pois.js';
+import { placementY, structureType } from './world/building-placement.js';
 // Phase 2: local-only perf measurement (overlay via ?perf=1 / F3 in dev, benchmarks via window.__perf).
 import { PerfMonitor, benchSeed } from './dev/perf-monitor.js';
 import { runScenario, SCENARIO_ORDER } from './dev/bench-scenarios.js';
@@ -105,12 +106,13 @@ const BUILDING_TIERS = {
 };
 
 const BUILDING_TYPES = {
-    foundation: { name: 'Foundation', geometry: [3, 0.2, 3], offset: [0, 0.1, 0], requiresSupport: false },
-    wall: { name: 'Wall', geometry: [3, 3, 0.2], offset: [0, 1.5, 0], requiresSupport: true },
-    doorway: { name: 'Doorway', geometry: [3, 3, 0.2], offset: [0, 1.5, 0], requiresSupport: true },
-    ceiling: { name: 'Ceiling', geometry: [3, 0.2, 3], offset: [0, 3, 0], requiresSupport: true },
-    tool_cupboard: { name: 'Tool Cupboard', geometry: [1, 1.8, 0.8], offset: [0, 0.9, 0], requiresSupport: true },
-    wooden_door: { name: 'Door', geometry: [0.9, 2.1, 0.1], offset: [0, 1.05, 0], isDoor: true }
+    foundation: { name: 'Foundation', geometry: [3, 0.2, 3], requiresSupport: false },
+    wall: { name: 'Wall', geometry: [3, 3, 0.2], requiresSupport: true },
+    doorway: { name: 'Doorway', geometry: [3, 3, 0.2], requiresSupport: true },
+    ceiling: { name: 'Ceiling', geometry: [3, 0.2, 3], requiresSupport: true },
+    tool_cupboard: { name: 'Tool Cupboard', geometry: [1, 1.8, 0.8], requiresSupport: true },
+    // Thicker than the doorway (0.2), or the door is hidden inside it and cannot be used.
+    wooden_door: { name: 'Door', geometry: [0.9, 2.1, 0.3], isDoor: true }
 };
 
 const ITEMS_DATA = {
@@ -148,8 +150,8 @@ const ITEMS_DATA = {
     'spear': { name: 'Wooden Spear', category: 'weapons', icon: 'fa-pencil', color: '#8d6e63', rarity: 'common', desc: 'Cheap long-range melee option.' },
     'machete': { name: 'Machete', category: 'weapons', icon: 'fa-knife', color: '#90a4ae', rarity: 'rare', desc: 'Standard industrial blade.' },
     'bow': { name: 'Hunting Bow', category: 'weapons', icon: 'fa-bow-arrow', color: '#8d6e63', rarity: 'common', desc: 'Silent and deadly ranged tool.' },
-    'pistol': { name: 'Semi-Pistol', category: 'weapons', icon: 'fa-gun', color: '#546e7a', rarity: 'rare', desc: 'P250 clone. Fast firing sidearm.' },
-    'ak47': { name: 'Assault Rifle', category: 'weapons', icon: 'fa-gun', color: '#6d4c41', rarity: 'elite', desc: 'The king of Rust weapons. High recoil, high reward.' },
+    'pistol': { name: 'Semi-Pistol', category: 'weapons', icon: 'fa-gun', color: '#546e7a', rarity: 'rare', desc: 'Fast firing sidearm.' },
+    'ak47': { name: 'Assault Rifle', category: 'weapons', icon: 'fa-gun', color: '#6d4c41', rarity: 'elite', desc: 'The strongest rifle. High recoil, high reward.' },
 
     // Industrial
     'furnace': { name: 'Furnace', category: 'items', icon: 'fa-fire-burner', color: '#ff7043', rarity: 'rare', desc: 'Smelts ores into metal/sulfur using wood.' },
@@ -506,9 +508,11 @@ function createMonument(scene, x, z) {
     scene.add(tower);
     radZones.push({ x, z, r: CONFIG.RAD_ZONE_RADIUS });
     const loot = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1, 1.2), new THREE.MeshStandardMaterial({ color: 0xffa000 }));
-    loot.position.set(x + 2, getTerrainHeight(x + 2, z) + 0.5, z);
+    // Beside the tower (5 m radius), not hidden inside it.
+    loot.position.set(x + 7, getTerrainHeight(x + 7, z) + 0.5, z);
     loot.userData = { type: 'crate', health: 999, radius: 0.8 }; // Phase 1: looted with E, not hits
     scene.add(loot);
+    return loot;
 }
 
 // ==================== ENGINE START ====================
@@ -518,6 +522,7 @@ try {
     scene.fog = new THREE.FogExp2(0x87ceeb, 0.005);
 
     const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 2000);
+    camera.rotation.order = 'YXZ'; // rotation.y is the real yaw (compass, minimap, save)
     const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -744,6 +749,15 @@ try {
         return true;
     }
 
+    /** Where the selected piece goes for a ray hit: snapped to the grid, on the real ground. */
+    function snapToGrid(type, hit) {
+        const asPiece = (m) => ({ buildType: m.userData.buildType, x: m.position.x, y: m.position.y, z: m.position.z });
+        const x = Math.round(hit.point.x / 3) * 3;
+        const z = Math.round(hit.point.z / 3) * 3;
+        const target = hit.object.userData.buildType ? asPiece(hit.object) : null;
+        return { x, y: placementY(type, x, z, getTerrainHeight, builtStructures.map(asPiece), target), z };
+    }
+
     function placeStructure() {
         if (!state.building.selectedBlueprint) return;
         const blueprint = state.building.selectedBlueprint;
@@ -754,18 +768,7 @@ try {
         const hits = raycaster.intersectObjects([ground, ...builtStructures], true);
 
         if (hits.length > 0 && hits[0].distance < 10) {
-            const point = hits[0].point;
-
-            const snapX = Math.round(point.x / 3) * 3;
-            const snapY = buildData.offset[1];
-            const snapZ = Math.round(point.z / 3) * 3;
-
-            // Offset for ceiling/walls if placing on existing structures
-            let targetY = snapY;
-            if (hits[0].object.userData.type === 'structure') {
-                if (blueprint === 'ceiling') targetY = hits[0].object.position.y + 3;
-                if (blueprint === 'wall' || blueprint === 'doorway') targetY = hits[0].object.position.y;
-            }
+            const { x: snapX, y: targetY, z: snapZ } = snapToGrid(blueprint, hits[0]);
 
             if (!canBuildHere({ x: snapX, z: snapZ }, blueprint)) {
                 showNotification("Cannot build here: Invalid Support");
@@ -784,7 +787,7 @@ try {
             structure.receiveShadow = true;
 
             structure.userData = {
-                type: buildData.isDoor ? 'door' : 'structure',
+                type: structureType(blueprint),
                 buildType: blueprint,
                 tier: 'twig',
                 health: BUILDING_TIERS.twig.health,
@@ -794,7 +797,6 @@ try {
             };
 
             if (blueprint === 'tool_cupboard') {
-                structure.userData.type = 'tool_cupboard';
                 state.building.toolCupboards.push({ pos: { x: snapX, z: snapZ }, radius: CONFIG.TC_RADIUS });
             }
 
@@ -1590,8 +1592,11 @@ try {
     }
 
     // Monuments & Rad Zones
-    createMonument(scene, 40, -40);
-    createMonument(scene, -60, 50);
+    for (const [x, z] of [[40, -40], [-60, 50]]) {
+        const crate = createMonument(scene, x, z);
+        interactables.push(crate);
+        collisionObjects.push(crate);
+    }
 
     // Spawn NPCs
     for (let i = 0; i < 5; i++) {
@@ -1778,18 +1783,7 @@ try {
         const hit = r.intersectObjects([ground, ...builtStructures]);
 
         if (hit.length > 0 && hit[0].distance < 10) {
-            const p = hit[0].point;
-
-            // Snap to grid
-            const snapX = Math.round(p.x / 3) * 3;
-            const snapY = buildData.offset[1];
-            const snapZ = Math.round(p.z / 3) * 3;
-
-            let targetY = snapY;
-            if (hit[0].object.userData.type === 'structure') {
-                if (blueprint === 'ceiling') targetY = hit[0].object.position.y + 3;
-                if (blueprint === 'wall' || blueprint === 'doorway') targetY = hit[0].object.position.y;
-            }
+            const { x: snapX, y: targetY, z: snapZ } = snapToGrid(blueprint, hit[0]);
 
             ghostMesh.position.set(snapX, targetY, snapZ);
             ghostMesh.rotation.y = state.building.rotationY;
@@ -2569,6 +2563,18 @@ try {
             if (data.world && Array.isArray(data.world.respawns)) {
                 for (const r of data.world.respawns) {
                     if (!r || !r.type || !r.pos) continue;
+                    // The monuments come back with full crates: take a looted one away again.
+                    if (r.type === 'crate') {
+                        const full = interactables.find(o => o.userData.type === 'crate'
+                            && Math.hypot(o.position.x - r.pos.x, o.position.z - r.pos.z) < 1);
+                        if (full) {
+                            scene.remove(full);
+                            for (const arr of [interactables, collisionObjects]) {
+                                const i = arr.indexOf(full);
+                                if (i !== -1) arr.splice(i, 1);
+                            }
+                        }
+                    }
                     respawnQueue.push({
                         pos: r.pos, type: r.type, worldData: r.worldData || null,
                         time: Date.now(), delay: (r.remaining || 60) * 1000
@@ -2659,14 +2665,14 @@ try {
                 structure.receiveShadow = true;
 
                 structure.userData = {
-                    type: s.isTC ? 'tool_cupboard' : 'structure',
+                    type: s.isTC ? 'tool_cupboard' : structureType(s.type),
                     buildType: s.type,
                     tier: s.tier || 'twig',
                     health: s.health,
                     maxHealth: s.maxHealth,
                     // Door state must survive reload, otherwise the mesh looks open
                     // while userData says closed and the first tap appears to do nothing.
-                    isDoor: s.isDoor === true,
+                    isDoor: layout.isDoor === true,
                     isOpen: s.isOpen === true
                 };
                 if (structure.userData.isDoor && !structure.userData.isOpen) structure.rotation.y = 0;
@@ -2817,7 +2823,7 @@ try {
             structure.castShadow = true;
             structure.receiveShadow = true;
             structure.userData = {
-                type: buildType === 'tool_cupboard' ? 'tool_cupboard' : (layout.isDoor ? 'door' : 'structure'),
+                type: structureType(buildType),
                 buildType,
                 tier: opts.tier || 'twig',
                 health: tier.health,
@@ -2912,16 +2918,21 @@ const SoundFX = {
 
 // ==================== INVENTORY 3D PREVIEW ====================
 let previewRenderer, previewScene, previewCamera, previewPlayer;
+let previewRunning = false;
 
 function initPlayerPreview() {
     const container = document.getElementById('player-3d-preview');
     if (!container) return;
-    container.innerHTML = '';
-    // Dispose old renderer/scene to prevent memory leak
+    // One renderer for the whole session: browsers allow about 16 WebGL contexts
+    // and then kill the oldest one, which is the game itself.
     if (previewRenderer) {
-        previewRenderer.dispose();
-        previewRenderer = null;
+        previewCamera.aspect = container.clientWidth / container.clientHeight;
+        previewCamera.updateProjectionMatrix();
+        previewRenderer.setSize(container.clientWidth, container.clientHeight);
+        if (!previewRunning) animatePreview();
+        return;
     }
+    container.innerHTML = '';
     previewScene = new THREE.Scene();
     previewCamera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 100);
     previewCamera.position.set(0, 1.2, 3.5);
@@ -2936,13 +2947,15 @@ function initPlayerPreview() {
     const head = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.35, 0.3), new THREE.MeshStandardMaterial({ color: 0xffdbac }));
     head.position.y = 1.85; previewPlayer.add(head);
     previewScene.add(previewPlayer);
-    function animatePreview() {
-        if (document.getElementById('inventory').style.display === 'none') return;
-        requestAnimationFrame(animatePreview);
-        previewPlayer.rotation.y += 0.01;
-        previewRenderer.render(previewScene, previewCamera);
-    }
     animatePreview();
+}
+
+function animatePreview() {
+    previewRunning = document.getElementById('inventory').style.display !== 'none';
+    if (!previewRunning) return;
+    requestAnimationFrame(animatePreview);
+    previewPlayer.rotation.y += 0.01;
+    previewRenderer.render(previewScene, previewCamera);
 }
 
 

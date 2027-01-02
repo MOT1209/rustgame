@@ -8,13 +8,10 @@ extends RefCounted
 ## have room BEFORE the ingredients are consumed, so a full stack can never
 ## eat the materials.
 
-const RECIPES_PATH := "res://data/seed/recipes.json"
-
-## Recipes only this port has, and what the shared ones need here.
-const OWN_PATH := "res://data/godot/recipes.json"
+## data/island/ adds what only this game has.
+const RECIPES_PATHS := ["res://data/seed/recipes.json", "res://data/island/recipes.json"]
 
 static var _recipes: Dictionary = {}
-static var _rules: Dictionary = {}
 static var _loaded := false
 
 
@@ -22,38 +19,8 @@ static func _ensure_loaded() -> void:
 	if _loaded:
 		return
 	_loaded = true
-
-	var data = null
-	if ResourceLoader.exists(RECIPES_PATH):
-		var res = load(RECIPES_PATH)
-		if res != null:
-			data = res.get("data")
-	if data == null and FileAccess.file_exists(RECIPES_PATH):
-		data = JSON.parse_string(FileAccess.get_file_as_string(RECIPES_PATH))
-	if data is Dictionary:
-		data = data.get("recipes", [])
-	if data is Array:
-		for entry in data:
-			if entry is Dictionary:
-				_recipes[entry.get("id", "")] = entry
-	var own = JSON.parse_string(FileAccess.get_file_as_string(OWN_PATH))
-	if own is Dictionary:
-		_rules = own["rules"]
-		for entry in own["recipes"]:
-			_recipes[entry["id"]] = entry
-			_rules[entry["id"]] = entry
-
-
-## The workbench a recipe needs: 0 = none, 1, 2.
-static func bench_of(id: String) -> int:
-	_ensure_loaded()
-	return int(_rules.get(id, {}).get("bench", 0))
-
-
-## The scrap it costs to learn a recipe at the research table. 0 = known.
-static func learn_cost(id: String) -> int:
-	_ensure_loaded()
-	return int(_rules.get(id, {}).get("learn", 0))
+	for entry in GameItems.read_rows(RECIPES_PATHS, "recipes"):
+		_recipes[entry["id"]] = entry
 
 
 static func all_recipes() -> Dictionary:
@@ -75,6 +42,11 @@ static func ingredients_of(recipe: Dictionary) -> Dictionary:
 			if entry is Dictionary:
 				out[entry.get("itemId", "")] = int(entry.get("count", 0))
 	return out
+
+
+## The bench it has to be made at, or "".
+static func station_of(recipe: Dictionary) -> String:
+	return recipe.get("station", "")
 
 
 ## What is still missing for `qty` crafts: { id: still_needed }.

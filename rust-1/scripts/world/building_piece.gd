@@ -10,11 +10,9 @@ var health := 10.0
 var max_health := 10.0
 var has_door := false
 var is_open := false
-## Seconds since it was built. A mistake can be taken back for free.
-var age := 0.0
-const FREE_TIME := 600.0
 ## Only the cupboard has one.
 var storage: SlotInventory
+var world: Node3D
 
 var _mesh: MeshInstance3D
 var _hinge: Node3D
@@ -34,11 +32,8 @@ func _ready() -> void:
 	_mesh = MeshInstance3D.new()
 	_mesh.material_override = MeshBuilder.material(0.03)
 	add_child(_mesh)
-	if piece_id() in ["corner", "corner_floor"]:
-		_add_corner(2.6 if piece_id() == "corner" else 0.20)
-	else:
-		for s in BuildingModels.shapes(piece_id()):
-			_add_shape(self, s)
+	for s in BuildingModels.shapes(piece_id()):
+		_add_shape(self, s)
 	set_tier(tier)
 
 
@@ -51,41 +46,12 @@ func _add_shape(body: Node3D, s: Array) -> void:
 	body.add_child(shape)
 
 
-func _add_corner(thick: float) -> void:
-	var points := PackedVector3Array()
-	for p: Vector3 in BuildingModels.TRIANGLE:
-		points.append_array([p, p - Vector3(0, thick, 0)])
-	var shape := CollisionShape3D.new()
-	shape.shape = ConvexPolygonShape3D.new()
-	shape.shape.points = points
-	add_child(shape)
-
-
-func _process(delta: float) -> void:
-	age += delta
-	if age > FREE_TIME:
-		set_process(false)
-
-
-func is_fresh() -> bool:
-	return age < FREE_TIME
-
-
-func can_turn() -> bool:
-	return piece_id() in ["stairs", "roof", "cupboard"]
-
-
-func turn() -> void:
-	entry["side"] = (entry["side"] + 1) % 4
-	transform = BuildRules.transform_of(entry)
-
-
 func piece_id() -> String:
 	return entry["piece"]
 
 
 func title() -> String:
-	return "%s — %s" % [BuildRules.PIECES[piece_id()]["name"], Texts.TIERS.get(tier, tier)]
+	return "%s — %s" % [tr(BuildRules.PIECES[piece_id()]["name"]), tr(Texts.TIERS.get(tier, tier))]
 
 
 func set_tier(value: String, saved_health = null) -> void:
@@ -101,9 +67,6 @@ func hang_door() -> void:
 		return
 	has_door = true
 	_hinge = Node3D.new()
-	if piece_id() == "garage":
-		_hang_shutter()
-		return
 	_hinge.position = Vector3(-0.58, 0, 0)
 	add_child(_hinge)
 	var leaf := StaticBody3D.new()
@@ -116,29 +79,9 @@ func hang_door() -> void:
 	set_open(is_open, true)
 
 
-## The garage door rolls up instead of swinging.
-func _hang_shutter() -> void:
-	add_child(_hinge)
-	var leaf := StaticBody3D.new()
-	leaf.collision_layer = 5
-	leaf.collision_mask = 0
-	leaf.set_meta("piece", self)
-	leaf.add_child(GameModels.show(BuildingModels.garage_leaf(), 0.02))
-	_add_shape(leaf, [Vector3(0, 1.25, 0), Vector3(2.48, 2.48, 0.12), 0.0])
-	_hinge.add_child(leaf)
-	set_open(is_open, true)
-
-
 func set_open(open: bool, at_once := false) -> void:
 	is_open = open
 	if _hinge == null:
-		return
-	if piece_id() == "garage":
-		var up := 2.25 if open else 0.0
-		if at_once:
-			_hinge.position.y = up
-		else:
-			create_tween().tween_property(_hinge, "position:y", up, 0.7)
 		return
 	var angle := 1.75 if open else 0.0
 	if at_once:
@@ -151,9 +94,9 @@ func set_open(open: bool, at_once := false) -> void:
 func prompt() -> String:
 	if storage != null:
 		return "فتح الخزانة"
-	if piece_id() in ["door", "garage"]:
+	if piece_id() == "door":
 		if not has_door:
-			return "تعليق باب خشبي" if piece_id() == "door" else "تعليق باب كراج"
+			return "تعليق باب خشبي"
 		return "إغلاق الباب" if is_open else "فتح الباب"
 	return ""
 
@@ -161,24 +104,26 @@ func prompt() -> String:
 func interact() -> void:
 	if storage != null:
 		GameEvents.open_storage(self)
-	elif piece_id() in ["door", "garage"]:
+	elif piece_id() == "door":
 		if has_door:
 			set_open(not is_open)
-			Sfx.play("door", global_position)
-		elif Inventory.consume(door_item()):
+		elif Inventory.consume("wooden_door"):
 			hang_door()
 			GameEvents.show_message("تم تعليق الباب")
 		else:
-			GameEvents.show_message("تحتاج %s. اضغط %s واصنعه" % ["بابًا خشبيًا" if piece_id() == "door" else "باب كراج", Controls.hint("craft_menu")])
+			GameEvents.show_message(tr("تحتاج بابًا خشبيًا. اضغط %s واصنعه") % Controls.hint("craft_menu"))
 
 
-func door_item() -> String:
-	return "garage_door" if piece_id() == "garage" else "wooden_door"
+## An enemy breaks it. What stood on it falls too.
+func take_damage(amount: float) -> void:
+	health -= amount
+	Sound.play_at("break" if health <= 0.0 else "chop", global_position)
+	if health <= 0.0 and not is_queued_for_deletion():
+		world.break_piece(self)
 
 
 func save_data() -> Dictionary:
 	return {
-		"age": minf(age, FREE_TIME),
 		"piece": piece_id(), "cell": [entry["cell"].x, entry["cell"].y], "level": entry["level"],
 		"side": entry["side"], "base": entry["base"], "tier": tier, "health": health,
 		"door": has_door, "open": is_open, "items": storage.to_array() if storage else [],

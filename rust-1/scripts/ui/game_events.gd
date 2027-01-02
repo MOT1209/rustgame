@@ -9,20 +9,17 @@ signal day_changed(day: int)
 signal build_hint_changed(text: String, ok: bool)
 signal target_changed(node: Node3D, has_hammer: bool)
 signal storage_opened(node: Node3D)
-## A furnace or another box changed by itself.
-signal storage_changed(node: Node3D)
-signal crafting_opened
-## The player hit something alive.
-signal hit_landed(killed: bool)
-signal player_died
-signal radiation_changed(amount: float)
-## Something hit the player.
-signal player_hurt(amount: float)
 signal build_mode_changed(active: bool)
 signal build_tier_changed(tier: String)
 signal inventory_changed
 ## The chosen belt slot, -1 = bare hands.
 signal belt_changed(slot: int)
+## The player did something that may count, like "kill:wolf" (see Journal).
+signal deed_done(deed: String, amount: int)
+signal goal_changed(journal: Journal)
+## A creature was hit; health is 0..1.
+signal creature_hit(creature_name: String, health: float)
+signal player_hurt(amount: float)
 
 func show_message(text: String) -> void:
 	message_shown.emit(text)
@@ -38,24 +35,6 @@ func notify_target(node: Node3D, has_hammer: bool) -> void:
 
 func open_storage(node: Node3D) -> void:
 	storage_opened.emit(node)
-
-func notify_storage(node: Node3D) -> void:
-	storage_changed.emit(node)
-
-func notify_hit(killed: bool) -> void:
-	hit_landed.emit(killed)
-
-func notify_radiation(amount: float) -> void:
-	radiation_changed.emit(amount)
-
-func notify_death() -> void:
-	player_died.emit()
-
-func notify_hurt(amount: float) -> void:
-	player_hurt.emit(amount)
-
-func open_crafting() -> void:
-	crafting_opened.emit()
 
 func notify_belt(slot: int) -> void:
 	belt_changed.emit(slot)
@@ -77,3 +56,15 @@ func notify_player_vitals(thirst: float, stamina: float, temperature: float) -> 
 
 func notify_inventory_changed() -> void:
 	inventory_changed.emit()
+
+func notify_deed(deed: String, amount := 1) -> void:
+	deed_done.emit(deed, amount)
+
+func notify_goal(journal: Journal) -> void:
+	goal_changed.emit(journal)
+
+func notify_hit(creature_name: String, health: float) -> void:
+	creature_hit.emit(creature_name, health)
+
+func notify_hurt(amount: float) -> void:
+	player_hurt.emit(amount)

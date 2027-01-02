@@ -15,15 +15,9 @@ const GOLD := Color(0.86, 0.72, 0.30)
 const WALL_PARTS := {
 	"wall": [[-1.4, 1.4, 0.0, 2.8]],
 	"door": [[-1.4, -0.6, 0.0, 2.8], [0.6, 1.4, 0.0, 2.8], [-0.6, 0.6, 2.15, 2.8]],
-	"half": [[-1.5, 1.5, 0.0, 1.35]],
-	"garage": [[-1.4, -1.25, 0.0, 2.8], [1.25, 1.4, 0.0, 2.8], [-1.25, 1.25, 2.5, 2.8]],
-	"slant": [[-2.06, 2.06, 0.0, 2.8]],
-	"bars": [[-1.4, 1.4, 0.0, 1.05], [-1.4, 1.4, 2.05, 2.8], [-1.4, -0.6, 1.05, 2.05], [0.6, 1.4, 1.05, 2.05]],
 	"window": [[-1.4, 1.4, 0.0, 1.05], [-1.4, 1.4, 2.05, 2.8], [-1.4, -0.6, 1.05, 2.05], [0.6, 1.4, 1.05, 2.05]],
 }
 const ROOF_RISE := 1.9
-## The corner touches the edges +z and +x; the slant closes its long side.
-const TRIANGLE := [Vector3(-1.5, 0, 1.5), Vector3(1.5, 0, 1.5), Vector3(1.5, 0, -1.5)]
 
 static var _cache: Dictionary = {}
 
@@ -38,13 +32,6 @@ static func mesh(piece: String, tier: String) -> ArrayMesh:
 				b.box(Vector3(0, -1.38, 0), Vector3(2.98, 2.44, 2.98), DARK if tier in ["Twig", "Wood"] else _base(tier).darkened(0.12))
 			"floor":
 				_slab(b, tier, 0.20)
-			"corner":
-				_prism(b, _base(tier), 2.6)
-			"corner_floor":
-				_prism(b, _base(tier), 0.20)
-			"half":
-				_fill(b, WALL_PARTS["half"][0], tier)
-				b.box(Vector3(0, 1.38, 0), Vector3(3.0, 0.10, 0.32), _base(tier).darkened(0.25))
 			"stairs":
 				_stairs(b, tier)
 			"roof":
@@ -70,12 +57,7 @@ static func shapes(piece: String) -> Array:
 			return [[Vector3(0, ROOF_RISE * 0.5 + 0.05, 0), Vector3(3.0, 0.16, 3.6), atan2(ROOF_RISE, 3.0)]]
 		"cupboard":
 			return [[Vector3(0, 0.95, -0.9), Vector3(1.1, 1.9, 0.7), 0.0]]
-	if piece == "half":
-		return [[Vector3(0, 0.71, 0), Vector3(3.0, 1.43, 0.26), 0.0]]
-	var wide := 4.24 if piece == "slant" else 3.0
-	var out := [[Vector3(0, 2.9, 0), Vector3(wide, 0.2, 0.28), 0.0]]
-	if piece == "bars":
-		out.append([Vector3(0, 1.55, 0), Vector3(1.2, 1.0, 0.08), 0.0])
+	var out := [[Vector3(0, 2.9, 0), Vector3(3.0, 0.2, 0.28), 0.0]]
 	for r in WALL_PARTS[piece]:
 		out.append([Vector3((r[0] + r[1]) * 0.5, (r[2] + r[3]) * 0.5, 0), Vector3(r[1] - r[0] + 0.2 * float(r[1] - r[0] > 0.7), r[3] - r[2], 0.24), 0.0])
 	return out
@@ -134,14 +116,9 @@ static func _wall(b: MeshBuilder, kind: String, tier: String) -> void:
 	for r in WALL_PARTS[kind]:
 		_fill(b, r, tier)
 	var frame: Color = DARK if tier == "Wood" else _base(tier).darkened(0.18)
-	var end := 2.06 if kind == "slant" else 1.44
-	for x in [-end, end]:
+	for x in [-1.44, 1.44]:
 		b.box(Vector3(x, 1.5, 0), Vector3(0.17, 3.0, 0.30), frame)
-	b.box(Vector3(0, 2.90, 0), Vector3(end * 2.0 - 0.08, 0.20, 0.28), frame)
-	if kind == "bars":
-		for i in 5:
-			b.cone(Vector3(-0.48 + i * 0.24, 1.05, 0), 0.028, 0.028, 1.0, 6, TIN.darkened(0.3))
-		b.box(Vector3(0, 1.55, 0), Vector3(1.2, 0.05, 0.06), TIN.darkened(0.3))
+	b.box(Vector3(0, 2.90, 0), Vector3(2.8, 0.20, 0.28), frame)
 	if kind == "window":
 		b.box(Vector3(0, 1.55, 0), Vector3(0.07, 1.0, 0.08), frame)
 		b.box(Vector3(0, 1.55, 0), Vector3(1.2, 0.07, 0.08), frame)
@@ -150,29 +127,6 @@ static func _wall(b: MeshBuilder, kind: String, tier: String) -> void:
 static func _slab(b: MeshBuilder, tier: String, thick: float) -> void:
 	for i in 8:
 		b.box(Vector3(-1.31 + i * 0.375, -thick * 0.5, 0), Vector3(0.35, thick, 2.98), _base(tier).darkened(0.06 * (i * 5 % 3)))
-
-
-## Half a slab, cut from corner to corner.
-static func _prism(b: MeshBuilder, color: Color, thick: float) -> void:
-	var down := Vector3(0, -thick, 0)
-	var inside := Vector3(0.5, -thick * 0.5, 0.5)
-	b.tri(TRIANGLE[0], TRIANGLE[1], TRIANGLE[2], color, inside)
-	b.tri(TRIANGLE[0] + down, TRIANGLE[1] + down, TRIANGLE[2] + down, color, inside)
-	for i in 3:
-		var p: Vector3 = TRIANGLE[i]
-		var q: Vector3 = TRIANGLE[(i + 1) % 3]
-		b.quad(p, q, q + down, p + down, color.darkened(0.14 + 0.05 * i), inside)
-
-
-static func garage_leaf() -> ArrayMesh:
-	if not _cache.has("garage_leaf"):
-		var b := MeshBuilder.new()
-		for i in 7:
-			b.box(Vector3(0, 0.19 + i * 0.35, 0), Vector3(2.46, 0.33, 0.08 + 0.04 * (i % 2)), TIN.darkened(0.08 * (i % 2)))
-		b.box(Vector3(0, 0.55, -0.09), Vector3(0.3, 0.1, 0.08), Color(0.78, 0.36, 0.18))
-		b.box(Vector3(0, 0.55, 0.09), Vector3(0.3, 0.1, 0.08), Color(0.78, 0.36, 0.18))
-		_cache["garage_leaf"] = b.build()
-	return _cache["garage_leaf"]
 
 
 static func _stairs(b: MeshBuilder, tier: String) -> void:
