@@ -2,7 +2,6 @@ extends Node3D
 ## An arrow or a bolt in the air. It falls a little, and what hits the ground
 ## can often be picked up again.
 
-const PICKUP := preload("res://scenes/world/pickup.tscn")
 const MASK := 1 | 4 | Creature.LAYER
 const DROP := 7.0
 const LIFE := 4.0
@@ -19,6 +18,7 @@ var _age := 0.0
 
 
 func _ready() -> void:
+	add_to_group("flying")
 	add_child(GearModels.arrow())
 	_start = global_position
 	look_at(global_position + velocity)
@@ -47,8 +47,5 @@ func _land(hit: Dictionary) -> void:
 	else:
 		Sound.play_at("arrow_land", hit["position"])
 		if randf() < SURVIVES:
-			var left := PICKUP.instantiate()
-			left.item_id = ammo
-			left.position = hit["position"]
-			get_parent().add_child(left)
+			get_parent().drop_item({"id": ammo, "count": 1}, hit["position"])
 	queue_free()

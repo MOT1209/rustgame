@@ -156,7 +156,29 @@ func _plan_free(hit: Dictionary) -> void:
 		spot.y = maxf(spot.y, 0.05)
 	elif spot.y < 0.3:
 		reason = "لا يمكن البناء في الماء"
+	if reason.is_empty():
+		reason = world.reserved_reason(Vector2(spot.x, spot.z))
+	if reason.is_empty() and _is_taken(spot, angle, size):
+		reason = "المكان مشغول"
 	plan = {"spot": spot, "angle": angle, "at": Transform3D(Basis(Vector3.UP, angle), spot + Vector3(0, size.y * 0.5, 0))}
+
+
+## Would the thing stand inside a wall, a tree, a creature or another thing?
+func _is_taken(spot: Vector3, angle: float, size: Vector3) -> bool:
+	# Fences meet at their ends, so a fence may reach a little into the next.
+	var fence: bool = Fixtures.ALL[selected].get("fence", false)
+	var box := BoxShape3D.new()
+	box.size = Vector3(size.x - (0.6 if fence else 0.3), size.y, maxf(0.1, size.z - 0.3))
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = box
+	# Lifted a little, so that uneven ground does not count.
+	query.transform = Transform3D(Basis(Vector3.UP, angle), spot + Vector3(0, size.y * 0.5 + 0.2, 0))
+	query.collision_mask = 1 | 4 | Creature.LAYER
+	var ground: Array[RID] = [player.get_rid()]
+	for body: CollisionObject3D in world.terrain.find_children("*", "StaticBody3D", true, false):
+		ground.append(body.get_rid())
+	query.exclude = ground
+	return not get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 
 
 ## A palisade joins the free end of the nearest one: in line, or around the corner with R.
