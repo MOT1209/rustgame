@@ -97,7 +97,7 @@ func think(delta: float) -> Vector3:
 			if is_instance_valid(_victim):
 				_body.face(_victim.global_position, delta * 6.0)
 			if _timer <= 0.0:
-				_body.strike(_victim if _can_reach(_victim, 1.2) else null)
+				_body.strike(_victim if is_instance_valid(_victim) and _can_reach(_victim, 1.2) else null)
 				_switch(Mood.REST, _def["wait"])
 			return Vector3.ZERO
 		Mood.REST:
@@ -214,8 +214,6 @@ static func _solid_of(collider: Object) -> Node3D:
 
 
 func _can_reach(victim: Node3D, stretch := 1.0) -> bool:
-	if not is_instance_valid(victim):
-		return false
 	if _def.get("shoots", false) and victim == _player() and not _clear_view(victim):
 		return false
 	var reach: float = _def["reach"] * stretch

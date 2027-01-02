@@ -30,16 +30,12 @@ var capacity := BASE_CAPACITY
 
 ## What the player wears: one suit and a shield ("" = nothing).
 var worn := {"body": "", "shield": ""}
-## When each food began to rot, in ms of play time (see SpoilageSystem).
-var spoiled_at: Dictionary = {}
 
 var _inv: SlotInventory
-var _play_ms := 0.0
 
 
 func _ready() -> void:
 	_inv = SlotInventory.new(capacity, Items.registry(), BELT)
-	changed.connect(_watch_food)
 
 
 # --- clothes ---
@@ -106,31 +102,30 @@ func repair(slot: int) -> bool:
 
 ## Play time goes on; a closed game does not let the food rot.
 func age(seconds: float) -> void:
-	_play_ms += seconds * 1000.0
+	SlotInventory.clock += seconds
 
 
-func _watch_food() -> void:
-	var owned := _inv.items.map(func(item: Dictionary) -> String: return item["id"])
-	for id in owned:
-		SpoilageSystem.start_spoiling(id, spoiled_at, int(_play_ms))
-	SpoilageSystem.prune(spoiled_at, owned)
+func is_spoiled(slot: int) -> bool:
+	return _inv.is_spoiled(slot)
 
 
-func is_spoiled(id: String) -> bool:
-	return SpoilageSystem.is_spoiled(id, spoiled_at, int(_play_ms))
+## How much health eating what lies in this slot costs right now.
+func spoiled_harm(slot: int) -> float:
+	return SpoilageSystem.penalty(_inv.at(slot).get("id", ""), _inv.age(slot))
 
 
-## How much health eating this costs right now.
-func spoiled_harm(id: String) -> float:
-	return SpoilageSystem.penalty(id, spoiled_at, int(_play_ms))
+## The slot with the freshest of this item, or -1.
+func freshest(id: String) -> int:
+	var best := -1
+	for item in _inv.items:
+		if item["id"] == id and (best < 0 or _inv.age(item["slot"]) < _inv.age(best)):
+			best = item["slot"]
+	return best
 
 
-## {id: seconds since it began to rot}, for the save.
-func food_ages() -> Dictionary:
-	var out := {}
-	for id in spoiled_at:
-		out[id] = SpoilageSystem.age_seconds(id, spoiled_at, int(_play_ms))
-	return out
+## Takes one piece out of a slot.
+func take_one(slot: int) -> bool:
+	return _moved(_inv.take(slot, 1)) > 0
 
 
 # --- the slots ---
@@ -276,7 +271,7 @@ func take_all_behind_belt() -> Array:
 	return out
 
 
-## Fills the bag from a saved game.
+## Fills the bag from a saved game. ages: only in saves before 0.6.1, per kind of food.
 func restore(items: Array, backpack: bool, saved_worn = {}, ages = {}) -> void:
 	capacity = BACKPACK_CAPACITY if backpack else BASE_CAPACITY
 	_inv = SlotInventory.new(capacity, Items.registry(), BELT)
@@ -286,10 +281,10 @@ func restore(items: Array, backpack: bool, saved_worn = {}, ages = {}) -> void:
 		for part in worn:
 			if Clothing.part_of(str(saved_worn.get(part, ""))) == part:
 				worn[part] = saved_worn[part]
-	spoiled_at = {}
 	if ages is Dictionary:
-		for id in ages:
-			spoiled_at[id] = int(_play_ms - float(ages[id]) * 1000.0)
+		for item in _inv.items:
+			if item.has("born") and ages.has(item["id"]):
+				item["born"] = SlotInventory.clock - float(ages[item["id"]])
 	worn_changed.emit()
 	changed.emit()
 	GameEvents.notify_inventory_changed()
@@ -299,7 +294,6 @@ func reset() -> void:
 	capacity = BASE_CAPACITY
 	_inv = SlotInventory.new(capacity, Items.registry(), BELT)
 	worn = {"body": "", "shield": ""}
-	spoiled_at = {}
 	worn_changed.emit()
 	changed.emit()
 	GameEvents.notify_inventory_changed()

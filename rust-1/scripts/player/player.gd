@@ -73,6 +73,7 @@ var _landing := 0.0
 var _shake := 0.0
 var _walked := 0.0
 var _spawn_pos := Vector3.ZERO
+var _start_pos := Vector3.ZERO  # used when there is no bed
 var _was_on_floor := true
 var _fall_speed := 0.0
 var _last_health_int := -1
@@ -87,6 +88,7 @@ var _geiger := 0.0
 func _ready() -> void:
 	add_to_group("player")
 	_spawn_pos = global_position
+	_start_pos = global_position
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	floor_max_angle = deg_to_rad(50.0)  # the stairs rise at 45
 	floor_snap_length = 0.4
@@ -220,7 +222,7 @@ func _use_hand() -> bool:
 		_hit_wait = HIT_COOLDOWN
 		swing()
 		if not _is_full(id):
-			use_item(id)
+			use_item(id, belt_slot)
 	return true
 
 ## Nobody should waste food. Says so and returns true.
@@ -255,9 +257,10 @@ func _apply_view() -> void:
 func set_spawn(pos: Vector3) -> void:
 	_spawn_pos = pos
 
-## Puts the player somewhere and makes it the respawn point.
+## Puts the player somewhere and makes it the place of the first start.
 func place_at(pos: Vector3) -> void:
 	global_position = pos
+	_start_pos = pos
 	set_spawn(pos)
 	velocity = Vector3.ZERO
 
@@ -487,6 +490,7 @@ func heal(amount: float) -> void:
 func _die() -> void:
 	GameEvents.show_message(tr("لقد متّ. أغراضك في حقيبة حيث سقطت") if _drop_bag() else tr("لقد متّ. عدت إلى نقطة البداية"))
 	Sound.play("death_person")
+	_check_bed()
 	global_position = _spawn_pos
 	velocity = Vector3.ZERO
 	_fall_speed = 0.0
@@ -500,6 +504,11 @@ func _die() -> void:
 	bleeding = 0.0
 	_push_stats(true)
 
+## A bed that is gone is no place to come back to.
+func _check_bed() -> void:
+	if _spawn_pos.distance_to(_start_pos) > 0.5 and not get_parent().has_bed_near(_spawn_pos):
+		_spawn_pos = _start_pos
+
 ## Everything behind the belt stays where the player died. True when there was something.
 func _drop_bag() -> bool:
 	var world := get_parent()
@@ -508,7 +517,7 @@ func _drop_bag() -> bool:
 	var lost := Inventory.take_all_behind_belt()
 	if lost.is_empty():
 		return false
-	var at := global_position
+	var at: Vector3 = world.reachable(global_position)
 	at.y = maxf(at.y, maxf(world.terrain.height_at(at.x, at.z), 0.0))
 	world.add_structure("Bag", at, 0.0, {"items": lost})
 	return true
@@ -547,20 +556,23 @@ func _eat_food() -> void:
 	if hunger >= MAX_HUNGER:
 		GameEvents.show_message("لست جائعًا")
 		return
-	for item in ["stew", "cooked_meat", "jerky", "fried_egg", "canned_food", "carrot", "berry"]:
-		if Inventory.has(item):
-			use_item(item)
-			return
+	for spoiled in [false, true]:  # rotten food only when there is nothing else
+		for item in ["stew", "cooked_meat", "jerky", "fried_egg", "canned_food", "carrot", "berry"]:
+			if Inventory.has(item) and Inventory.is_spoiled(Inventory.freshest(item)) == spoiled:
+				use_item(item)
+				return
 	GameEvents.show_message("لا يوجد طعام")
 
-## Eats, drinks or applies one item from the bag.
-func use_item(item: String) -> bool:
+## Eats, drinks or applies one item from the bag: from this slot, or the freshest.
+func use_item(item: String, slot := -1) -> bool:
 	if item == "syringe" or item == "bandage":
 		_use_heal(item)
 		return true
-	if Items.get_food_def(item).is_empty() or not Inventory.consume(item):
+	if slot < 0:
+		slot = Inventory.freshest(item)
+	var harm := Inventory.spoiled_harm(slot)
+	if Items.get_food_def(item).is_empty() or not Inventory.take_one(slot):
 		return false
-	var harm := Inventory.spoiled_harm(item)
 	_apply_food(item)
 	Sound.play("drink" if item == "water" else "eat")
 	GameEvents.notify_deed("eat:" + item)

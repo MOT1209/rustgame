@@ -157,13 +157,49 @@ func _send_home() -> void:
 
 func _start_raid() -> void:
 	var size := Creatures.raid_size(world.day, world.difficulty)
-	var pieces: Array = world.pieces()
-	if size == 0 or pieces.size() < HOUSE:
+	if size == 0 or world.pieces().size() < HOUSE:
 		return
-	var goal: Node3D = pieces[randi() % pieces.size()]
+	var goal := _raid_goal()
 	if goal.global_position.distance_to(world.player.global_position) > NEAR:
 		return
 	GameEvents.show_message(tr("الغزاة يهاجمون بيتك!"))
 	Sound.play("horn")
 	for raider in _send("raider", size):
 		raider.mind.raid(goal)
+
+
+## Any piece of the house, or null.
+func _raid_goal() -> Node3D:
+	return world.pieces().pick_random()
+
+
+# --- saving ---
+
+## Who is out tonight, so that loading neither ends nor repeats an attack.
+func save_night() -> Dictionary:
+	if not _was_night:
+		return {}
+	var out := []
+	for creature: Creature in get_tree().get_nodes_in_group("creature"):
+		if creature.has_meta("night") and not creature.dead:
+			var at := creature.global_position
+			out.append({"kind": creature.kind, "health": creature.health, "at": [at.x, at.y, at.z]})
+	return {"raided": _raided, "creatures": out}
+
+
+## Call this when the house stands again.
+func load_night(saved: Dictionary) -> void:
+	if saved.is_empty() or not world.is_night():
+		return
+	_was_night = true
+	_raided = saved.get("raided", false) == true
+	var list = saved.get("creatures")
+	for entry in list if list is Array else []:
+		if not entry is Dictionary or not Creatures.TYPES.has(entry.get("kind")) or not entry.get("at") is Array or entry["at"].size() != 3:
+			continue
+		var creature := spawn(entry["kind"], Vector3(entry["at"][0], entry["at"][1], entry["at"][2]))
+		creature.health = clampf(float(entry.get("health", creature.health)), 1.0, creature.health)
+		creature.set_meta("night", true)
+		creature.mind.provoke()
+		if entry["kind"] == "raider":
+			creature.mind.raid(_raid_goal())

@@ -343,7 +343,7 @@ func _draw_item(frame: Control) -> void:
 		return
 	var id: String = item["id"]
 	var under := tr("العدد: %d") % item["count"]
-	if Inventory.is_spoiled(id):
+	if Inventory.is_spoiled(_picked):
 		under = "فاسد! أكله يؤذيك"
 	elif Weapons.LASTS.has(id):
 		under = tr("الحالة: %d من 100") % ceili(Weapons.condition(item) * 100.0)
@@ -467,7 +467,7 @@ func use_picked() -> void:
 	var id: String = Inventory.bag().at(_picked).get("id", "")
 	if world.player.is_usable(id):
 		if not world.player._is_full(id):
-			world.player.use_item(id)
+			world.player.use_item(id, _picked)
 		_dirty = true
 	elif not Clothing.part_of(id).is_empty():
 		Inventory.wear(_picked)

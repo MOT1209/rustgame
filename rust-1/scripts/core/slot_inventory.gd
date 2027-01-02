@@ -3,11 +3,15 @@ extends StorageInventory
 ## An inventory whose stacks keep their place: the bag with its belt, the box
 ## and the cupboard. The same item may fill several slots.
 ##
-## items: Array of { id, count, slot }, used tools also { wear }. Slots 0 .. belt - 1 are the belt.
+## items: Array of { id, count, slot }, used tools also { wear },
+## food also { born }: the play time at which it was picked up. Slots 0 .. belt - 1 are the belt.
 ## Pure: no Node, no scene.
 
 ## What a player wants at hand goes to the belt first.
 const HANDY := ["Tool", "Weapon", "Medical", "Food"]
+
+## Play time in seconds, for food that rots. The world sets it forward.
+static var clock := 0.0
 
 var belt := 0
 
@@ -39,6 +43,28 @@ static func stack_limit(id: String) -> int:
 	return 1 if Weapons.LASTS.has(id) else Items.get_stack_limit(id)
 
 
+## Seconds since the food in this slot was picked up.
+func age(slot: int) -> float:
+	return maxf(0.0, clock - float(at(slot).get("born", clock)))
+
+
+func is_spoiled(slot: int) -> bool:
+	return SpoilageSystem.is_spoiled(at(slot).get("id", ""), age(slot))
+
+
+## Rotten food keeps to itself.
+static func _mix(item: Dictionary, born: float) -> bool:
+	var id: String = item["id"]
+	return not item.has("born") or SpoilageSystem.is_spoiled(id, clock - item["born"]) == SpoilageSystem.is_spoiled(id, clock - born)
+
+
+## Puts more on a stack. Its age becomes the average.
+static func _grow(item: Dictionary, more: int, born: float) -> void:
+	if item.has("born") and more > 0:
+		item["born"] = (item["born"] * item["count"] + born * more) / (item["count"] + more)
+	item["count"] += more
+
+
 ## The first empty slot in [low, high), or -1.
 func free_slot(low: int, high: int) -> int:
 	for slot in range(low, mini(high, max_slots)):
@@ -59,13 +85,14 @@ func count(id: String) -> int:
 	return sum
 
 
+## Room for more of it that is fresh.
 func room_for(id: String) -> int:
 	if not _known(id):
 		return 0
 	var limit := stack_limit(id)
 	var room := (max_slots - items.size()) * limit
 	for item in items:
-		if item["id"] == id:
+		if item["id"] == id and _mix(item, clock):
 			room += limit - int(item["count"])
 	return room
 
@@ -77,33 +104,33 @@ func can_accept(id: String, amount: int) -> bool:
 func add(id: String, amount: int = 1) -> int:
 	if not _known(id) or amount <= 0:
 		return 0
-	var left := amount - _fill(id, amount, 0, max_slots)
+	var left := amount - _fill(id, amount, 0, max_slots, clock)
 	var parts := [[0, belt], [belt, max_slots]] if is_handy(id) else [[belt, max_slots], [0, belt]]
 	for part in parts:
-		left -= _place(id, left, part[0], part[1])
+		left -= _place(id, left, part[0], part[1], clock)
 	return amount - left
 
 
 ## Tops up the stacks that are there already. Returns the amount added.
-func _fill(id: String, amount: int, low: int, high: int) -> int:
+func _fill(id: String, amount: int, low: int, high: int, born: float) -> int:
 	var left := amount
 	for item in _stacks(id):
-		if item["slot"] >= low and item["slot"] < high:
+		if item["slot"] >= low and item["slot"] < high and _mix(item, born):
 			var more := mini(left, stack_limit(id) - int(item["count"]))
-			item["count"] += more
+			_grow(item, more, born)
 			left -= more
 	return amount - left
 
 
 ## Starts new stacks in the empty slots. Returns the amount added.
-func _place(id: String, amount: int, low: int, high: int) -> int:
+func _place(id: String, amount: int, low: int, high: int, born: float) -> int:
 	var left := amount
 	while left > 0:
 		var slot := free_slot(low, high)
 		if slot < 0:
 			break
 		var some := mini(left, stack_limit(id))
-		items.append({"id": id, "count": some, "slot": slot})
+		items.append(_copy({"id": id, "born": born}, some, slot))
 		left -= some
 	return amount - left
 
@@ -150,9 +177,9 @@ func move(from: int, other: SlotInventory, to: int, amount := 0) -> int:
 	if there.is_empty():
 		other.items.append(_copy(item, amount, to))
 		return take(from, amount)
-	if there["id"] == id:
+	if there["id"] == id and _mix(there, item.get("born", clock)):
 		amount = mini(amount, stack_limit(id) - int(there["count"]))
-		there["count"] += amount
+		_grow(there, amount, item.get("born", clock))
 		return take(from, amount)
 	if amount < all or not _known(there["id"]):
 		return 0
@@ -167,6 +194,8 @@ static func _copy(item: Dictionary, amount: int, slot: int) -> Dictionary:
 	var out := {"id": item["id"], "count": amount, "slot": slot}
 	if int(item.get("wear", 0)) > 0:
 		out["wear"] = int(item["wear"])
+	if SpoilageSystem.can_spoil(item["id"]):
+		out["born"] = float(item.get("born", clock))
 	return out
 
 
@@ -185,8 +214,9 @@ func send(from: int, other: SlotInventory, low := 0, high := 9999) -> int:
 	if stack_limit(id) == 1:
 		return move(from, other, other._place_for(id, low, high))
 	var amount := int(item["count"])
-	var moved := other._fill(id, amount, low, high)
-	moved += other._place(id, amount - moved, low, high)
+	var born: float = item.get("born", clock)
+	var moved := other._fill(id, amount, low, high, born)
+	moved += other._place(id, amount - moved, low, high, born)
 	return take(from, moved)
 
 
@@ -201,20 +231,19 @@ func split(from: int) -> int:
 
 ## Joins and orders everything behind the belt.
 func sort() -> void:
-	var sums := {}
-	var single := []
-	for item in items.filter(func(i: Dictionary) -> bool: return i["slot"] >= belt):
+	var loose := items.filter(func(i: Dictionary) -> bool: return i["slot"] >= belt)
+	for item in loose:
 		items.erase(item)
-		if stack_limit(item["id"]) == 1:
-			single.append(item)
-		else:
-			sums[item["id"]] = sums.get(item["id"], 0) + int(item["count"])
 	for id in Items.registry():
-		if sums.has(id):
-			_place(id, sums[id], belt, max_slots)
-		for item in single:
-			if item["id"] == id:
+		for item in loose:
+			if item["id"] != id:
+				continue
+			if stack_limit(id) == 1:
 				items.append(_copy(item, 1, free_slot(belt, max_slots)))
+				continue
+			var born: float = item.get("born", clock)
+			var left: int = item["count"] - _fill(id, item["count"], belt, max_slots, born)
+			_place(id, left, belt, max_slots, born)
 
 
 func to_array() -> Array:

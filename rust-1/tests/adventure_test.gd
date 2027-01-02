@@ -113,6 +113,8 @@ func _test_pistol() -> void:
 	await _frames(10)
 	_check(_inv.count("ammo") == 2 and deer.health < deer.def["health"], "a bullet hits from far away (%.0f)" % deer.health)
 	_check(_inv.bag().at(0).get("wear") == 1, "the pistol wears out")
+	await _shoot_from_behind(6.0)
+	await _shoot_from_behind(20.0)
 	_inv.consume("ammo", 2)
 	await _frames(40)
 	_said.clear()
@@ -120,6 +122,29 @@ func _test_pistol() -> void:
 	_check("رصاص" in " ".join(_said), "without bullets it says so")
 	_world.wildlife.clear()
 	_no_errors("the pistol")
+
+
+## The camera stands beside the player: what is in its crosshair must be hit.
+func _shoot_from_behind(away: float) -> void:
+	_inv.add("ammo", 1)
+	_player.first_person = false
+	_player._apply_view()
+	_player.camera_pivot.rotation.x = 0.0
+	await _frames(40)
+	var deer := await _meet("deer", away)
+	deer.set_physics_process(false)
+	_player.rotation.y = 0.0
+	_player.camera_pivot.rotation.x = 0.0
+	await _frames(3)
+	deer.global_position = _player.camera.to_global(Vector3(0, 0, -away - 3.0)) - Vector3(0, 0.9, 0)
+	await _frames(3)
+	var full: float = deer.health
+	await _press("attack")
+	_check(deer.health < full, "third person hits the crosshair at %d m" % away)
+	_player.first_person = true
+	_player._apply_view()
+	_world.wildlife.clear()
+	await _frames(40)
 
 
 ## Every kind lives for a while with the player next to it.
@@ -286,6 +311,17 @@ func _test_raider_breaks_wall() -> void:
 	_check(not is_instance_valid(wall) or wall.health < full, "a raider breaks what was built")
 	if is_instance_valid(wall):
 		wall.free()
+	# Somebody else breaks the wall while he lifts his arm.
+	wall = _world.add_structure("Palisade", _ground(0, 0), 0.0)
+	raider.mind.raid(wall)
+	for i in 500:
+		await physics_frame
+		if raider.mind.mood == raider.mind.Mood.WARN:
+			break
+	_check(raider.mind.mood == raider.mind.Mood.WARN, "he is about to hit the next one")
+	wall.free()
+	await _frames(120)
+	_check(raider.mind.mood != raider.mind.Mood.WARN, "and does not freeze when it is gone")
 	_world.wildlife.clear()
 	_player.place_at(_ground(0, 0))
 	await _frames(10)
@@ -303,7 +339,15 @@ func _test_bed() -> void:
 	bed.interact()
 	await _frames(400)
 	_check(not _world.is_night() and _world.day == day + 1, "sleeping brings the morning")
+	# The start is far away: dying brings the player to the bed, if it still stands.
+	_player._start_pos = _ground(25, 25)
+	_player.global_position = _ground(10, 10)
+	_player.take_damage(999.0, true)
+	_check(_player.global_position.distance_to(bed.position) < 3.0, "dying leads back to the bed")
 	bed.free()
+	_player.take_damage(999.0, true)
+	_check(_player.global_position.distance_to(_ground(25, 25)) < 1.0, "but not to one that is gone")
+	_player.place_at(_ground(0, 0))
 	_no_errors("the bed")
 
 
@@ -429,6 +473,9 @@ func _test_outposts() -> void:
 	await _frames(50)
 	Input.action_release("move_forward")
 	_check(depot.to_local(_player.global_position).z > 1.5, "and one can walk through (%.1f)" % depot.to_local(_player.global_position).z)
+	var behind: Vector3 = _world.reachable(_player.global_position)
+	_check(depot.door.to_local(behind).z < -1.0 and depot.door.to_local(behind).z > -2.5, "who dies in there finds the bag in front of the door")
+	_check(_world.reachable(_ground(0, 0)) == _ground(0, 0), "and everywhere else where he fell")
 	await _loot(depot.crates[0])
 	_check(_inv.has("blue_card") and _inv.has("hazmat_suit"), "the depot has the blue card and the suit")
 	_player.global_position = lab.door.to_global(Vector3(0, 0.1, -1.6))
@@ -477,12 +524,12 @@ func _test_rotten_food() -> void:
 	_heal()
 	_inv.reset()
 	_inv.add("raw_meat", 2)
-	_check(not _inv.is_spoiled("raw_meat"), "fresh meat is good")
+	_check(not _inv.is_spoiled(_inv.bag().find("raw_meat")), "fresh meat is good")
 	_inv.age(100000.0)
-	_check(_inv.is_spoiled("raw_meat"), "old meat rots")
+	_check(_inv.is_spoiled(_inv.bag().find("raw_meat")), "old meat rots")
 	_inv.add("jerky")
 	_inv.age(100000.0)
-	_check(not _inv.is_spoiled("jerky"), "jerky does not")
+	_check(not _inv.is_spoiled(_inv.bag().find("jerky")), "jerky does not")
 	_no_errors("rotten food")
 
 
@@ -596,6 +643,12 @@ func _test_story() -> void:
 	_no_errors("the story")
 
 
+func _night_creatures() -> Array:
+	var out := get_nodes_in_group("creature").filter(func(c: Node) -> bool: return c.has_meta("night") and not c.is_queued_for_deletion()).map(func(c: Node) -> String: return c.kind)
+	out.sort()
+	return out
+
+
 func _test_save() -> void:
 	_inv.reset()
 	_inv.add("leather_suit")
@@ -606,7 +659,19 @@ func _test_save() -> void:
 	_inv.bag().at(_inv.bag().find("spear"))["wear"] = 11
 	_world.look = {"woman": true, "skin": 2, "hair": 1, "beard": false}
 	_world.outposts["lab"].crates[0].storage.load_array([])
+	_world.outposts["depot"].door.load_data({"powered": true, "open_left": 120.0})
+	_world.outposts["lab"].door.load_data({"powered": true})
+	for x in 4:
+		_world.add_piece(load("res://scripts/core/build_rules.gd").entry("foundation", Vector2i(x - 2, 6), 0, 0, _terrain.height_at(0, 20) + 0.3))
+	_world.wildlife.clear()
+	_world.day = 3
+	_world._time_of_day = 0.6
 	await _frames(3)
+	_world.wildlife._was_night = false
+	_world.wildlife._watch_the_night()
+	_world.wildlife._watch_the_night()
+	var pack := _night_creatures()
+	_check("raider" in pack and "wolf" in pack, "a raid is going on %s" % [pack])
 	var gate: Node3D = _world.add_structure("Gate", _ground(-14, -4), 0.5)
 	gate.take_damage(30.0)
 	gate.interact()
@@ -621,11 +686,16 @@ func _test_save() -> void:
 	_world.save_key = KEY
 	root.add_child(_world)
 	await _frames(3)
+	_world.wildlife._watch_the_night()
+	_check(_night_creatures() == pack, "loading does not send the raid again %s" % [_night_creatures()])
+	var doors: Array = ["depot", "lab"].map(func(kind: String) -> Node: return _world.outposts[kind].door)
+	_check(doors[0].is_open() and doors[0].open_left > 110.0, "the opened door is still open")
+	_check(doors[1].powered and not doors[1].is_open(), "the fuse is still in the other one")
 	_check(_inv.worn["body"] == "leather_suit", "the clothes are back")
 	_check(_inv.bag().at(_inv.bag().find("spear")).get("wear") == 11, "the spear is as worn as before")
 	_check(_world.look["woman"] and _player_of(_world).visual.look["skin"] == 2, "the player looks the same")
 	_check(_world.outposts["lab"].crates[0].left > 800.0 and not _world.outposts["depot"].crates[1].storage.items.is_empty(), "the looted crate is still gone")
-	_check(_inv.is_spoiled("raw_meat"), "the rotten meat is still rotten")
+	_check(_inv.is_spoiled(_inv.bag().find("raw_meat")), "the rotten meat is still rotten")
 	_check(_world.story.journal.won and _world.story.journal.job == 1, "the story is back")
 	_check(_world.weather.raining and _world.difficulty == "hard", "the rain and the difficulty too")
 	var back: Node3D

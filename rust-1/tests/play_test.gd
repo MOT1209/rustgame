@@ -432,19 +432,19 @@ func _test_nothing_lost() -> void:
 	_inv.add("wood", 29800)
 	var ground: Node = _world.add_piece(BuildRules_.entry("foundation", at, 0, 0, base))
 	var cupboard: Node = _world.add_piece(BuildRules_.entry("cupboard", at, 0, 0, base))
-	cupboard.storage.add("wood", 500)
+	cupboard.storage.load_array([{"id": "wood", "count": 500, "slot": 0}, {"id": "spear", "count": 1, "slot": 1, "wear": 70}])
 	var box: Node3D = _world.add_structure("Box", Vector3(10, base, -5), 0.0)
 	await _frames(3)
 	var before: Array = _world.structures()
 	_world.remove_piece(ground)
 	await _frames(3)
-	var wood: int = _inv.count("wood")
-	var spare: Node
+	var spare: Node3D
 	for node in _world.structures():
 		if not node in before:
 			spare = node
-			wood += node.storage.count("wood")
-	_check(_inv.count("wood") == 30000 and wood == 30300, "what does not fit into the bag lies in a box (%d)" % wood)
+	_check(_inv.count("wood") == 29800, "a broken cupboard puts nothing into the bag from afar")
+	_check(spare != null and spare.storage.count("wood") == 500 and spare.storage.at(1).get("wear") == 70, "it leaves everything in a bag, as worn as it was")
+	_check(spare != null and absf(spare.position.y - _world.terrain.height_at(spare.position.x, spare.position.z)) < 0.4, "which lies on the ground")
 	_check(absf(box.position.y - _world.terrain.height_at(10, -5)) < 0.3, "a box falls with its floor (%.1f)" % box.position.y)
 	box.free()
 	if spare:
