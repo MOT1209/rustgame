@@ -35,6 +35,16 @@ const JOBS := [
 	{"id": "raiders", "text": "اهزم 3 غزاة", "deed": "kill:raider", "need": 3, "reward": {"scrap": 60, "hqm": 10}},
 ]
 
+## For those who stay on the island, one after the other; the last one repeats.
+const LATER := [
+	{"text": "اصنع مسدسًا", "deed": "make:pistol", "need": 1, "reward": {"ammo": 20}},
+	{"text": "اهزم 3 من حراس المختبر", "deed": "kill:scientist", "need": 3, "reward": {"hqm": 20, "scrap": 30}},
+	{"text": "رقِّ 10 قطع من بيتك إلى الحجر", "deed": "upgrade:Stone", "need": 10, "reward": {"frag": 80}},
+	{"text": "زعيم جديد يقود الغزاة ليلًا. اهزمه", "deed": "kill:brute", "need": 1, "reward": {"hqm": 30, "ammo": 20}},
+	{"text": "رقِّ 5 قطع من بيتك إلى المعدن", "deed": "upgrade:Metal", "need": 5, "reward": {"scrap": 80, "syringe": 3}},
+	{"text": "انجُ 5 ليالٍ أخرى", "deed": "survive:night", "need": 5, "reward": {"scrap": 50, "ammo": 10, "syringe": 1}},
+]
+
 var lesson := 0
 ## What was done for each lesson, also before its turn: deed -> how often.
 var lesson_deeds: Dictionary = {}
@@ -44,9 +54,12 @@ var job_count := 0
 var job_taken := false
 var parts: Array[String] = []
 var won := false
+## The number of the goal after the end, and how much of it is done.
+var later := 0
+var later_count := 0
 
 
-## Counts a deed. Returns what it finished: "lesson", "job", "part".
+## Counts a deed. Returns what it finished: "lesson", "job", "part", "later".
 func record(deed: String, amount := 1) -> Array[String]:
 	var done: Array[String] = []
 	for entry in LESSONS:
@@ -55,10 +68,14 @@ func record(deed: String, amount := 1) -> Array[String]:
 	while lesson < LESSONS.size() and _lesson_count() >= LESSONS[lesson]["need"]:
 		lesson += 1
 		done.append("lesson")
-	if job_taken and not job_ready() and _fits(JOBS[job]["deed"], deed):
-		job_count = mini(job_count + amount, JOBS[job]["need"])
+	if job_taken and not job_ready() and _fits(current_job()["deed"], deed):
+		job_count = mini(job_count + amount, current_job()["need"])
 		if job_ready():
 			done.append("job")
+	if won and lesson == LESSONS.size() and _fits(later_goal()["deed"], deed):
+		later_count += amount
+		if later_count >= later_goal()["need"]:
+			done.append("later")
 	var part := deed.trim_prefix("part:")
 	if PARTS.has(part) and part != deed and not part in parts:
 		parts.append(part)
@@ -82,38 +99,50 @@ func has_all_parts() -> bool:
 	return parts.size() == PARTS.size()
 
 
-## The current goal: {text, have, need}. An empty text means: nothing left to do.
+## The current goal: {text, have, need}.
 func goal() -> Dictionary:
 	if lesson < LESSONS.size():
 		return {"text": LESSONS[lesson]["text"], "have": _lesson_count(), "need": LESSONS[lesson]["need"]}
 	if won:
-		return {"text": "", "have": 0, "need": 0}
+		return {"text": later_goal()["text"], "have": later_count, "need": later_goal()["need"]}
 	for part in PARTS:
 		if not part in parts:
 			return {"text": PARTS[part], "have": parts.size(), "need": PARTS.size()}
 	return {"text": "أصلح برج الراديو واطلب النجدة!", "have": parts.size(), "need": PARTS.size()}
 
 
+func later_goal() -> Dictionary:
+	return LATER[mini(later, LATER.size() - 1)]
+
+
+## Goes on to the next goal and returns the reward of the finished one.
+func finish_later() -> Dictionary:
+	var reward: Dictionary = later_goal()["reward"]
+	later += 1
+	later_count = 0
+	return reward
+
+
 # --- the trader ---
 
+## When all are done he starts again with the first.
 func current_job() -> Dictionary:
-	return JOBS[job] if job < JOBS.size() else {}
+	return JOBS[job % JOBS.size()]
 
 
 func job_ready() -> bool:
-	return job_taken and job_count >= JOBS[job]["need"]
+	return job_taken and job_count >= current_job()["need"]
 
 
 func take_job() -> void:
-	if job < JOBS.size():
-		job_taken = true
+	job_taken = true
 
 
 ## Ends a finished job and returns its reward.
 func finish_job() -> Dictionary:
 	if not job_ready():
 		return {}
-	var reward: Dictionary = JOBS[job]["reward"]
+	var reward: Dictionary = current_job()["reward"]
 	job += 1
 	job_count = 0
 	job_taken = false
@@ -124,7 +153,7 @@ func finish_job() -> Dictionary:
 
 func save_data() -> Dictionary:
 	return {"lesson": lesson, "lesson_deeds": lesson_deeds.duplicate(), "job": job, "job_count": job_count,
-			"job_taken": job_taken, "parts": parts.duplicate(), "won": won}
+			"job_taken": job_taken, "parts": parts.duplicate(), "won": won, "later": later, "later_count": later_count}
 
 
 func load_data(saved: Dictionary) -> void:
@@ -136,10 +165,12 @@ func load_data(saved: Dictionary) -> void:
 			lesson_deeds[entry["deed"]] = maxi(0, int(deeds[entry["deed"]]))
 	if saved.has("lesson_count") and lesson < LESSONS.size():  # before 0.6.1
 		lesson_deeds[LESSONS[lesson]["deed"]] = maxi(0, int(saved["lesson_count"]))
-	job = clampi(int(saved.get("job", 0)), 0, JOBS.size())
+	job = maxi(0, int(saved.get("job", 0)))
 	job_count = maxi(0, int(saved.get("job_count", 0)))
-	job_taken = saved.get("job_taken") is bool and saved["job_taken"] and job < JOBS.size()
+	job_taken = saved.get("job_taken") is bool and saved["job_taken"]
 	won = saved.get("won") is bool and saved["won"]
+	later = maxi(0, int(saved.get("later", 0)))
+	later_count = maxi(0, int(saved.get("later_count", 0)))
 	parts = []
 	var list = saved.get("parts", [])
 	if list is Array:

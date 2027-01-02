@@ -24,6 +24,9 @@ func _tests() -> void:
 	await _test_fences()
 	await _test_raider_breaks_wall()
 	await _test_bed()
+	await _test_sleep_and_raid()
+	await _test_fire()
+	await _test_sickness()
 	await _test_bag_at_death()
 	await _test_rotten_food()
 	await _test_night_pack()
@@ -34,6 +37,8 @@ func _tests() -> void:
 	await _test_map()
 	await _test_trader()
 	await _test_story()
+	await _test_scenery()
+	await _test_settings()
 	await _test_full_bag()
 	await _test_drop()
 	await _test_built_over()
@@ -360,6 +365,154 @@ func _test_bed() -> void:
 	_check(_player.global_position.distance_to(_ground(25, 25)) < 1.0, "but not to one that is gone")
 	_player.place_at(_ground(0, 0))
 	_no_errors("the bed")
+
+
+func _test_sleep_and_raid() -> void:
+	_heal()
+	var rules: Script = load("res://scripts/core/build_rules.gd")
+	var house := []
+	for x in 4:
+		house.append(_world.add_piece(rules.entry("foundation", Vector2i(x - 2, 5), 0, 0, _terrain.height_at(0, 15) + 0.3)))
+	var bed: Node3D = _world.add_structure("Bed", _ground(3, -3), 0.0)
+	_world.wildlife._raided = false
+	_world.day = 3
+	_world._time_of_day = 0.51
+	bed.interact()
+	_check(_world.is_night() and _world.day == 3, "the horn wakes the player on a raid night")
+	_world.wildlife._watch_the_night()
+	_check("raider" in _night_creatures(), "and the raiders are there")
+	_world.wildlife.clear()
+	await _frames(3)
+	bed.interact()
+	_check(_world._time_of_day > 0.9, "after the fight he can sleep on")
+	_world._time_of_day = 0.3
+	_world.day = 1
+	_world.wildlife._watch_the_night()
+	_world.wildlife.clear()
+	for piece in house:
+		_world.rules.remove(piece.entry["key"])
+		piece.free()
+	bed.free()
+	_no_errors("the raid at night")
+
+
+func _test_fire() -> void:
+	_heal()
+	_inv.reset()
+	_player.place_at(_ground(0, 0))
+	var fire: Node3D = _world.add_structure("Bonfire", _ground(2, 0), 0.0)
+	_player.health = 20.0
+	_player.hunger = 50.0
+	await _frames(60)
+	_check(_player.health > 20.5, "a fire heals (%.1f)" % _player.health)
+	_player.hunger = 10.0
+	_player.health = 20.0
+	await _frames(60)
+	_check(_player.health <= 20.0, "but not the hungry")
+	fire.storage.add("raw_meat", 1)
+	fire.fuel = 0.01
+	await _frames(5)
+	_check(not fire.is_lit() and _world.fire_near(_ground(2, 0), 2.0) == null, "without wood it goes out")
+	await _frames(560)
+	_check(fire.storage.count("cooked_meat") == 0, "and nothing gets cooked")
+	_inv.add("wood", 30)
+	_check("أشعلها" in fire.prompt(), "the prompt says what to do")
+	fire.interact()
+	await _frames(5)
+	_check(fire.is_lit() and _inv.count("wood") == 10 and fire.storage.count("wood") == 19, "one press lights it again (%d)" % fire.storage.count("wood"))
+	var saved: Dictionary = fire.save_data()
+	fire.free()
+	fire = _world.add_structure("Bonfire", _ground(2, 0), 0.0, saved)
+	_check(absf(fire.fuel - saved["fuel"]) < 0.1, "a save keeps the fire")
+	fire.free()
+	_heal()
+	_no_errors("the fire")
+
+
+## Seconds inside the laboratory until the player is dead, and the way out.
+func _test_sickness() -> void:
+	_heal()
+	_inv.reset()
+	_player.place_at(_ground(0, 0))
+	_player.radiation = 50.0
+	await _frames(600)
+	_check(_player.health > 60.0 and _player.radiation < 30.0, "a short visit can be survived (%.0f)" % _player.health)
+	_heal()
+	_player.radiation = 90.0
+	_inv.add("syringe")
+	_player._use_heal("syringe")
+	_check(_player.radiation == 40.0, "the syringe helps against it")
+	var lab: Node3D = _world.outposts["lab"]
+	_heal()
+	_player.radiation = 0.0
+	_player.global_position = lab.to_global(Vector3(-4, 0.3, 2))
+	var ticks := 0
+	while _player.radiation > 0.0 or ticks < 5:
+		await physics_frame
+		ticks += 1
+		if ticks > 2400:
+			break
+	_check(ticks > 900 and ticks < 2000, "without the suit the laboratory kills in half a minute (%d s)" % (ticks / 60))
+	_world.wildlife.clear()
+	for node in _world.structures():
+		if node.get_meta("structure") == "Bag":
+			node.free()
+	_heal()
+	await _frames(5)
+	_no_errors("the radiation")
+
+
+## Difficulty and controls are in the settings, for this game and for new ones.
+func _test_settings() -> void:
+	var settings: Node = root.get_node("Settings")
+	var before: String = settings.difficulty
+	var file: String = settings.path
+	settings.path = "user://test_settings_adventure.cfg"
+	var menu: CanvasLayer = load("res://scripts/ui/settings_menu.gd").new()
+	menu.world = _world
+	_world.add_child(menu)
+	_click_text(menu, "سهل")
+	_check(_world.difficulty == "easy" and settings.difficulty == before, "the difficulty of the running game changes")
+	menu.world = null
+	_click_text(menu, "صعب")
+	_check(settings.difficulty == "hard" and _world.difficulty == "easy", "in the main menu it is for new games")
+	settings.difficulty = before
+	settings.load_file()
+	_check(settings.difficulty == "hard", "and it is remembered")
+	_click_text(menu, "خصّص تحكمك")
+	_check(menu.find_children("*", "CanvasLayer", true, false).size() == 1, "the controls open from the settings")
+	menu.free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(settings.path))
+	settings.path = file
+	settings.difficulty = before
+	_world.difficulty = "normal"
+	_no_errors("the settings")
+
+
+func _click_text(menu: Node, text: String) -> void:
+	for button: Button in menu.find_children("*", "Button", true, false):
+		var words: Array = [button.text] + button.find_children("*", "Label", true, false).map(func(l: Label) -> String: return l.text)
+		if text in words and not button.is_queued_for_deletion():
+			button.pressed.emit()
+			return
+
+
+## Far trees are drawn together and near ones are not.
+func _test_scenery() -> void:
+	_player.place_at(_ground(0, 0))
+	_world.scenery._wait = 0.0
+	await _frames(5)
+	var far := 0
+	for crowd in _world.scenery.get_children():
+		far += crowd.multimesh.instance_count
+	var hidden := 0
+	var wrong := 0
+	for node in _world._live_nodes.values():
+		var mesh: Node3D = node.mesh_root.get_child(0)
+		hidden += int(not mesh.visible)
+		wrong += int(mesh.visible and node.position.distance_to(_player.camera.global_position) > 100.0)
+	_check(far > 50 and far == hidden and wrong == 0, "every far tree is drawn once (%d, %d)" % [far, hidden])
+	_no_errors("the far view")
 
 
 func _test_bag_at_death() -> void:

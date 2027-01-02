@@ -19,6 +19,7 @@ const SUITES := [
 	preload("res://tests/test_island.gd"),
 	preload("res://tests/test_journal.gd"),
 	preload("res://tests/test_outposts.gd"),
+	preload("res://tests/test_islands.gd"),
 	preload("res://tests/test_texts.gd"),
 ]
 

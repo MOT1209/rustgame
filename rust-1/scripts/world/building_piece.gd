@@ -14,7 +14,7 @@ var is_open := false
 var storage: SlotInventory
 var world: Node3D
 
-var _mesh: MeshInstance3D
+var body_mesh: MeshInstance3D
 var _hinge: Node3D
 
 
@@ -29,9 +29,9 @@ func setup(slot: Dictionary, start_tier := "Twig") -> void:
 
 
 func _ready() -> void:
-	_mesh = MeshInstance3D.new()
-	_mesh.material_override = MeshBuilder.material(0.03)
-	add_child(_mesh)
+	body_mesh = MeshInstance3D.new()
+	body_mesh.material_override = MeshBuilder.material(0.03)
+	add_child(body_mesh)
 	for s in BuildingModels.shapes(piece_id()):
 		_add_shape(self, s)
 	set_tier(tier)
@@ -58,8 +58,8 @@ func set_tier(value: String, saved_health = null) -> void:
 	tier = value
 	max_health = BuildRules.max_health(tier)
 	health = max_health if saved_health == null else clampf(float(saved_health), 1.0, max_health)
-	if _mesh:
-		_mesh.mesh = BuildingModels.mesh(piece_id(), tier)
+	if body_mesh:
+		body_mesh.mesh = BuildingModels.mesh(piece_id(), tier)
 
 
 func hang_door() -> void:

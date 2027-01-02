@@ -76,9 +76,6 @@ func _draw_job() -> void:
 	var side := UiKit.panel(_root, Rect2(16, 78, 356, 496), UiKit.style(Color(1, 1, 1, 0.05), 14))
 	UiKit.icon(side, ItemIcons.person("trader"), Rect2(98, 8, 160, 160))
 	var job := journal.current_job()
-	if job.is_empty():
-		_wrapped(side, "شكرًا لك! لم يبقَ عندي عمل. أصلح البرج وعد إلى أهلك.", 190, 120, 19, Color.WHITE)
-		return
 	UiKit.label(side, "مهمة من التاجر", Rect2(16, 174, 324, 30), 17, UiKit.ACCENT, HORIZONTAL_ALIGNMENT_CENTER, true)
 	_wrapped(side, job["text"], 208, 60, 19, Color.WHITE)
 	UiKit.label(side, tr("المكافأة: %s") % Texts.cost(job["reward"]), Rect2(16, 276, 324, 40), 16, UiKit.GOOD)
@@ -102,9 +99,6 @@ func _on_take() -> void:
 
 func _on_reward() -> void:
 	var reward: Dictionary = world.story.journal.finish_job()
-	for id in reward:
-		var left: int = reward[id] - Inventory.add_up_to(id, reward[id])
-		if left > 0:
-			world.add_structure("Bag", world.player.global_position, 0.0, {"items": [{"id": id, "count": left}]})
+	world.story.give(reward)
 	Sound.play("goal")
 	_draw()

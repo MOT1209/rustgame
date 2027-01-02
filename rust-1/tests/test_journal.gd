@@ -36,7 +36,11 @@ static func run_all() -> void:
 	j.record("part:amplifier")
 	T.ok(j.has_all_parts(), "three are")
 	j.won = true
-	T.eq(j.goal()["text"], "", "nothing left to do")
+	T.eq(j.goal()["text"], Journal.LATER[0]["text"], "who stays gets new goals")
+	for goal in Journal.LATER + [Journal.LATER[-1]]:
+		T.eq(j.record(goal["deed"], goal["need"]), ["later"] as Array[String], "%s can be done" % goal["deed"])
+		T.eq(j.finish_later(), goal["reward"], "and is paid")
+	T.eq(j.goal()["text"], Journal.LATER[-1]["text"], "the last one never ends")
 
 	T.suite("trader")
 	T.eq(j.record("gather:wood", 500).size(), 0, "a job that was not taken does not count")
@@ -46,6 +50,9 @@ static func run_all() -> void:
 	T.eq(j.job_count, 300, "and it counts no further")
 	T.ok(j.finish_job().has("scrap"), "it is paid")
 	T.ok(j.finish_job().is_empty(), "once")
+	j.job = Journal.JOBS.size()
+	T.eq(j.current_job()["id"], "wood", "the trader never runs out of work")
+	j.job = 1
 	j.take_job()
 	j.record("kill:rabbit", 2)
 

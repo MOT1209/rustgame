@@ -80,11 +80,6 @@ func _ready() -> void:
 	add_child(PadCursor.new())
 	touch = _is_phone()
 	load_file()
-	if _is_phone():
-		# Phone screens have far more pixels than a phone can draw smoothly in 3D.
-		# The buttons and texts stay sharp.
-		var size := DisplayServer.screen_get_size()
-		get_viewport().scaling_3d_scale = clampf(800.0 / mini(size.x, size.y), 0.5, 1.0)
 
 
 ## The back button of a phone does what Esc does; in the main menu it leaves the game.
@@ -147,8 +142,9 @@ static func name_of(event: InputEvent) -> String:
 		return TranslationServer.translate(MOUSE[event.button_index])
 	var code: Key = event.physical_keycode
 	# The letter printed on this keyboard (Y and Z are swapped on a German one).
+	# Only a computer can tell it.
 	var printed := OS.get_keycode_string(DisplayServer.keyboard_get_keycode_from_physical(code)) \
-			if not DisplayServer.get_name() in ["headless", "web"] else ""
+			if not DisplayServer.get_name() in ["headless", "web", "Android", "iOS"] else ""
 	return printed if not printed.is_empty() else OS.get_keycode_string(code)
 
 

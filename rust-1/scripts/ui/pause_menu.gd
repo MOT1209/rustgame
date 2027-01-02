@@ -1,7 +1,6 @@
 extends CanvasLayer
 ## Esc: pauses the game. Continue, or save and go back to the main menu.
 
-const ControlsMenu := preload("res://scripts/ui/controls_menu.gd")
 const SettingsMenu := preload("res://scripts/ui/settings_menu.gd")
 const MENU_SCENE := "res://scenes/ui/main_menu.tscn"
 
@@ -29,8 +28,7 @@ func _ready() -> void:
 	title.add_theme_font_size_override("font_size", 40)
 	box.add_child(title)
 	_resume = _button(box, "متابعة", close)
-	_button(box, "خصّص تحكمك", func() -> void: ControlsMenu.open_in(self))
-	_button(box, "الإعدادات", func() -> void: add_child(SettingsMenu.new()))
+	_button(box, "الإعدادات", _on_settings)
 	_button(box, "حفظ وخروج إلى القائمة", _on_quit)
 	_status = Label.new()
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -40,8 +38,8 @@ func _ready() -> void:
 func _button(parent: Node, text: String, action: Callable) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(340, 52)
-	button.add_theme_font_size_override("font_size", 20)
+	button.custom_minimum_size = Vector2(380, 74)
+	button.add_theme_font_size_override("font_size", 22)
 	button.pressed.connect(action)
 	parent.add_child(button)
 	return button
@@ -68,6 +66,12 @@ func close() -> void:
 	visible = false
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func _on_settings() -> void:
+	var menu := SettingsMenu.new()
+	menu.world = get_parent()
+	add_child(menu)
 
 
 func _on_quit() -> void:
