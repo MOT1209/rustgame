@@ -61,6 +61,13 @@ func _meet(kind: String, away: float) -> Node3D:
 	return beast
 
 
+## Stops an animal where it was spawned: a shy one has already run on.
+func _hold_still(beast: Node3D, away: float) -> void:
+	beast.set_physics_process(false)
+	beast.global_position = _ground(0, -away)
+	await _frames(2)
+
+
 func _test_wolf() -> void:
 	_inv.reset()
 	_inv.add("spear")
@@ -86,7 +93,7 @@ func _test_bow() -> void:
 	_inv.add("bow")
 	_player.choose(0)
 	var deer := await _meet("deer", 8.0)
-	deer.set_physics_process(false)
+	await _hold_still(deer, 8.0)
 	_said.clear()
 	await _press("attack")
 	_check("سهم" in " ".join(_said), "a bow without arrows says so")
@@ -112,7 +119,7 @@ func _test_pistol() -> void:
 	_inv.add("ammo", 3)
 	_player.choose(0)
 	var deer := await _meet("deer", 20.0)
-	deer.set_physics_process(false)
+	await _hold_still(deer, 20.0)
 	await _press("attack")
 	await _frames(10)
 	_check(_inv.count("ammo") == 2 and deer.health < deer.def["health"], "a bullet hits from far away (%.0f)" % deer.health)
@@ -136,7 +143,7 @@ func _shoot_from_behind(away: float) -> void:
 	_player.camera_pivot.rotation.x = 0.0
 	await _frames(40)
 	var deer := await _meet("deer", away)
-	deer.set_physics_process(false)
+	await _hold_still(deer, away)
 	_player.rotation.y = 0.0
 	_player.camera_pivot.rotation.x = 0.0
 	await _frames(3)
